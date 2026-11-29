@@ -50,7 +50,7 @@ struct LobbyView: View {
                         NavigationLink {
                             GameSettingsView(initial: s)
                         } label: {
-                            LabeledContent("Rules", value: "\(Fmt.minutes(s.headStartMs)) head start · \(Fmt.minutes(s.durationMs)) hunt")
+                            LabeledContent("Rules", value: "\(Fmt.duration(s.headStartMs)) head start · \(Fmt.duration(s.durationMs)) hunt")
                         }
                         NavigationLink {
                             GeofenceEditorView(initialCenter: s.center, initialRadius: s.radiusM)
@@ -115,29 +115,33 @@ struct PlayerRow: View {
 struct GameSettingsView: View {
     @Environment(GameClient.self) private var client
     @State private var s: GameSettings
+    @State private var editingDuration: GameDurationSetting?
 
     init(initial: GameSettings) { _s = State(initialValue: initial) }
 
-    private func mins(_ kp: WritableKeyPath<GameSettings, Double>) -> Binding<Double> {
-        Binding(get: { s[keyPath: kp] / 60_000 }, set: { s[keyPath: kp] = $0 * 60_000 })
-    }
-    private var graceSeconds: Binding<Double> {
-        Binding(get: { s.graceMs / 1000 }, set: { s.graceMs = $0 * 1000 })
+    private func durationRow(_ setting: GameDurationSetting) -> some View {
+        let value = s[keyPath: setting.keyPath]
+        let summary = setting == .offlineHider && value == 0 ? "Off" : Fmt.duration(value)
+        return Button {
+            editingDuration = setting
+        } label: {
+            LabeledContent(setting.rawValue, value: summary)
+                .foregroundStyle(.primary)
+                .contentShape(Rectangle())
+        }
     }
 
     var body: some View {
         Form {
             Section("Timing") {
-                Stepper(value: mins(\.headStartMs), in: 0...30) { Text("Head start: \(Fmt.minutes(s.headStartMs))") }
-                Stepper(value: mins(\.durationMs), in: 1...180) { Text("Hunt length: \(Fmt.minutes(s.durationMs))") }
-                Stepper(value: mins(\.pingIntervalMs), in: 1...30) { Text("Ping every: \(Fmt.minutes(s.pingIntervalMs))") }
+                durationRow(.headStart)
+                durationRow(.hunt)
+                durationRow(.ping)
             }
             Section {
-                Stepper(value: graceSeconds, in: 10...300, step: 10) { Text("Out-of-bounds grace: \(Int(s.graceMs / 1000)) s") }
+                durationRow(.grace)
                 Toggle("Warn seekers who leave the area", isOn: $s.warnSeekers)
-                Stepper(value: mins(\.darkHiderMs), in: 0...10) {
-                    Text(s.darkHiderMs == 0 ? "Offline hiders: never convert" : "Convert hiders offline for: \(Fmt.minutes(s.darkHiderMs))")
-                }
+                durationRow(.offlineHider)
             } header: { Text("Rules") } footer: {
                 Text("Hiders who stay outside the play area past the grace period, or who stop sharing their location, become seekers.")
             }
@@ -148,6 +152,7 @@ struct GameSettingsView: View {
                     Picker("Late joiners become", selection: $s.lateJoinRole) { Text("Seekers").tag("seeker"); Text("Hiders").tag("hider") }
                 }
                 Toggle("Seekers see each other live", isOn: $s.seekersSeeEachOther)
+                Toggle("Hiders see seekers live", isOn: $s.showSeekersToHiders)
                 Toggle("Show teammates' speed", isOn: $s.showTeamSpeed)
             }
             Section("Chat & results") {
@@ -157,7 +162,103 @@ struct GameSettingsView: View {
             }
         }
         .navigationTitle("Game rules")
-        .onChange(of: s) { _, new in client.updateSettings(new) }
+        .onChange(of: s) { old, new in client.updateSettings(new, from: old) }
+        .sheet(item: $editingDuration) { setting in
+            GameDurationPicker(setting: setting, milliseconds: s[keyPath: setting.keyPath]) { milliseconds in
+                s[keyPath: setting.keyPath] = milliseconds
+            }
+            .presentationDetents([.height(330), .large])
+        }
+    }
+}
+
+private enum GameDurationSetting: String, Identifiable {
+    case headStart = "Head start"
+    case hunt = "Hunt length"
+    case ping = "Ping interval"
+    case grace = "Out-of-bounds grace"
+    case offlineHider = "Offline hider conversion"
+
+    var id: Self { self }
+    var allowsZero: Bool { self != .hunt && self != .ping }
+    var maximumHours: Int { self == .hunt ? 6 : 1 }
+
+    var keyPath: WritableKeyPath<GameSettings, Double> {
+        switch self {
+        case .headStart: return \.headStartMs
+        case .hunt: return \.durationMs
+        case .ping: return \.pingIntervalMs
+        case .grace: return \.graceMs
+        case .offlineHider: return \.darkHiderMs
+        }
+    }
+}
+
+private struct GameDurationPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var seconds: Int
+    private let setting: GameDurationSetting
+    private let initialSeconds: Int
+    private let save: (Double) -> Void
+
+    init(setting: GameDurationSetting, milliseconds: Double, save: @escaping (Double) -> Void) {
+        self.setting = setting
+        self.save = save
+        initialSeconds = Int((milliseconds / 1000).rounded())
+        _seconds = State(initialValue: initialSeconds)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 4) {
+                HStack(spacing: 0) {
+                    wheel("Hours", unitSeconds: 3600, values: 0...setting.maximumHours)
+                    wheel("Minutes", unitSeconds: 60, values: 0...lastSubhourValue)
+                    wheel("Seconds", unitSeconds: 1, values: 0...lastSubhourValue)
+                }
+                if setting == .offlineHider {
+                    Text("Set to zero to turn off offline conversion.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .navigationTitle(setting.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Set") {
+                        if seconds != initialSeconds { save(Double(seconds) * 1000) }
+                        dismiss()
+                    }
+                    .disabled(seconds == 0 && !setting.allowsZero)
+                }
+            }
+        }
+    }
+
+    private var lastSubhourValue: Int { seconds / 3600 == setting.maximumHours ? 0 : 59 }
+
+    private func wheel(_ title: String, unitSeconds: Int, values: ClosedRange<Int>) -> some View {
+        let selection = Binding {
+            unitSeconds == 3600 ? seconds / unitSeconds : (seconds / unitSeconds) % 60
+        } set: { value in
+            let current = unitSeconds == 3600 ? seconds / unitSeconds : (seconds / unitSeconds) % 60
+            seconds = min(setting.maximumHours * 3600, seconds + (value - current) * unitSeconds)
+        }
+        return VStack(spacing: 0) {
+            Text(title).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            Picker(title, selection: selection) {
+                ForEach(values, id: \.self) { Text($0.formatted()).monospacedDigit().tag($0) }
+            }
+            .labelsHidden()
+            .pickerStyle(.wheel)
+            .frame(height: 180)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .clipped()
+        .contentShape(Rectangle())
     }
 }
 

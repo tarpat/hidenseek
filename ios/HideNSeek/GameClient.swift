@@ -351,9 +351,13 @@ final class GameClient {
         var text: String?
         var haptic: UINotificationFeedbackGenerator.FeedbackType = .warning
         switch e.type {
+        case "settings_changed":
+            guard e.by != myID, let settings = e.settings, let keys = e.changedKeys else { return }
+            let details = settings.describeChanges(keys)
+            text = details.isEmpty ? "Game settings changed" : details.joined(separator: "\n")
         case "started":
             let hs = state?.settings.headStartMs ?? 0
-            text = hs > 0 ? "Game on! Hiders have \(Fmt.minutes(hs)) to hide." : "Game on!"
+            text = hs > 0 ? "Game on! Hiders have \(Fmt.duration(hs)) to hide." : "Game on!"
             haptic = .success
         case "ping":
             text = "Ping #\(e.seq ?? 0): everyone's location is on the map"
@@ -386,8 +390,8 @@ final class GameClient {
         guard let text else { return }
         showBanner(text)
         Notifier.haptic(haptic)
-        Notifier.post("Hide n Seek", text)
-        if ["started", "ping", "oob_start", "converted", "ended"].contains(e.type) {
+        Notifier.post(e.type == "settings_changed" ? "Game settings changed" : "Hide n Seek", text)
+        if ["started", "ping", "oob_start", "converted", "ended", "settings_changed"].contains(e.type) {
             chat.add(LocalMessage(id: "sys-\(e.id)", channel: "all", senderId: "", senderName: "", kind: "system", body: text, mime: nil, mediaFile: nil,
                                   mediaId: nil, size: nil, at: e.at, mine: false, status: "sent"))
         }
@@ -418,10 +422,15 @@ final class GameClient {
     func setGeofence(center: CLLocationCoordinate2D, radius: Double) {
         send(["type": "set_geofence", "lat": center.latitude, "lng": center.longitude, "radius": radius])
     }
-    func updateSettings(_ s: GameSettings) {
-        guard let d = try? JSONEncoder().encode(s), var o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return }
-        o["center"] = nil; o["radiusM"] = nil // those are set through the geofence editor
-        send(["type": "update_settings", "patch": o])
+    func updateSettings(_ settings: GameSettings, from previous: GameSettings) {
+        let encoder = JSONEncoder()
+        guard let oldData = try? encoder.encode(previous), let data = try? encoder.encode(settings),
+              let old = (try? JSONSerialization.jsonObject(with: oldData)) as? [String: NSObject],
+              let current = (try? JSONSerialization.jsonObject(with: data)) as? [String: NSObject] else { return }
+        let patch = current.filter { key, value in
+            key != "center" && key != "radiusM" && old[key] != value
+        }
+        if !patch.isEmpty { send(["type": "update_settings", "patch": patch]) }
     }
 
     // MARK: Location & track

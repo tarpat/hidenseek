@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { sanitizeSettings, type GameEvent, type Role } from './engine';
+import { sanitizeSettings, type GameEvent, type Role, type Settings } from './engine';
 import {
   CHANNELS,
   MAX_FILE_BYTES,
@@ -160,10 +160,16 @@ export function createApp(opts: AppOptions = {}) {
 
   function emit(room: Room, events: GameEvent[]) {
     if (!events.length) return;
-    for (const e of events) room.broadcast({ type: 'event', event: e });
+    for (const e of events) room.broadcast({ type: 'event', event: e }, e.type === 'settings_changed' ? e.by : undefined);
     room.pushStates();
     room.snapshotDirty = true;
     if (events.some((e) => e.type === 'ended') && !room.endedHandled) onEnded(room);
+  }
+
+  function applySettings(room: Room, by: string, patch: Partial<Settings>) {
+    const changedKeys = room.engine.updateSettings(patch);
+    if (!changedKeys.length) return;
+    emit(room, [{ type: 'settings_changed', changeId: rid(8), at: now(), by, changedKeys, settings: room.engine.settings }]);
   }
 
   function onEnded(room: Room) {
@@ -373,16 +379,14 @@ export function createApp(opts: AppOptions = {}) {
         }
         case 'update_settings':
           needLeader();
-          eng.updateSettings(sanitizeSettings(m.patch));
-          break;
+          return applySettings(room, member.id, sanitizeSettings(m.patch));
         case 'set_geofence': {
           needLeader();
           const lat = num(m.lat, -90, 90);
           const lng = num(m.lng, -180, 180);
           const radius = num(m.radius, 10, 50_000);
           if (lat === null || lng === null || radius === null) throw new Error('bad geofence');
-          eng.updateSettings({ center: { lat, lng }, radiusM: radius });
-          break;
+          return applySettings(room, member.id, { center: { lat, lng }, radiusM: radius });
         }
         case 'start': {
           needLeader();
@@ -450,7 +454,7 @@ export function createApp(opts: AppOptions = {}) {
         default:
           return;
       }
-      // set_role / assign_random / update_settings / set_geofence fall through to here
+      // set_role / assign_random fall through to here
       room.stateDirty = true;
       room.pushStates();
       room.snapshotDirty = true;

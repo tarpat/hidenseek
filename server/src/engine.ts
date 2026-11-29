@@ -23,6 +23,7 @@ export interface Settings {
   mediaEnabled: boolean;
   showTeamSpeed: boolean; // teammates' live speed
   seekersSeeEachOther: boolean;
+  hidersSeeSeekers: boolean;
   awards: boolean;
 }
 
@@ -41,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mediaEnabled: true,
   showTeamSpeed: true,
   seekersSeeEachOther: true,
+  hidersSeeSeekers: false,
   awards: true,
 };
 
@@ -60,7 +62,7 @@ export function sanitizeSettings(p: any): Partial<Settings> {
   num('graceMs', 0, 3_600_000);
   num('darkHiderMs', 0, 3_600_000);
   num('radiusM', 10, 50_000);
-  for (const k of ['warnSeekers', 'hiderSelfTag', 'allowLateJoin', 'chatEnabled', 'mediaEnabled', 'showTeamSpeed', 'seekersSeeEachOther', 'awards']) bool(k);
+  for (const k of ['warnSeekers', 'hiderSelfTag', 'allowLateJoin', 'chatEnabled', 'mediaEnabled', 'showTeamSpeed', 'seekersSeeEachOther', 'hidersSeeSeekers', 'awards']) bool(k);
   if (p.lateJoinRole === 'hider' || p.lateJoinRole === 'seeker') out.lateJoinRole = p.lateJoinRole;
   const c = p.center;
   if (c && typeof c.lat === 'number' && typeof c.lng === 'number' && Math.abs(c.lat) <= 90 && Math.abs(c.lng) <= 180) {
@@ -95,6 +97,7 @@ export interface EPlayer {
 export type ConvertReason = 'tag' | 'self_tag' | 'out_of_bounds' | 'dark' | 'leader';
 export type GameEvent =
   | { type: 'started'; at: number }
+  | { type: 'settings_changed'; at: number; changeId: string; by: string; changedKeys: (keyof Settings)[]; settings: Settings }
   | { type: 'ping'; at: number; seq: number }
   | { type: 'oob_start'; at: number; playerId: string; lat: number; lng: number; willConvert: boolean }
   | { type: 'oob_return'; at: number; playerId: string }
@@ -183,14 +186,23 @@ export class GameEngine {
     pool.forEach((p, i) => (p.role = i < seekers ? 'seeker' : 'hider'));
   }
 
-  updateSettings(patch: Partial<Settings>): void {
+  updateSettings(patch: Partial<Settings>): (keyof Settings)[] {
+    const changed = (Object.keys(patch) as (keyof Settings)[]).filter((key) => {
+      if (key === 'center') {
+        return patch.center?.lat !== this.settings.center?.lat || patch.center?.lng !== this.settings.center?.lng;
+      }
+      return patch[key] !== this.settings[key];
+    });
+    if (!changed.length) return changed;
     this.settings = { ...this.settings, ...patch };
-    if (this.status !== 'active') return;
-    this.huntStartsAt = this.startsAt + this.settings.headStartMs;
-    this.endsAt = this.huntStartsAt + this.settings.durationMs;
-    this.nextPingAt = this.pings.length
-      ? this.pings[this.pings.length - 1].at + this.settings.pingIntervalMs
-      : this.firstPingAt();
+    if (this.status === 'active' && changed.some((key) => key === 'headStartMs' || key === 'durationMs' || key === 'pingIntervalMs')) {
+      this.huntStartsAt = this.startsAt + this.settings.headStartMs;
+      this.endsAt = this.huntStartsAt + this.settings.durationMs;
+      this.nextPingAt = this.pings.length
+        ? this.pings[this.pings.length - 1].at + this.settings.pingIntervalMs
+        : this.firstPingAt();
+    }
+    return changed;
   }
 
   private firstPingAt(): number {
@@ -358,26 +370,29 @@ export class GameEngine {
   // ---- visibility (anti-cheat) -------------------------------------------
 
   /**
-   * The ONLY thing a client is allowed to see. Between pings, hiders see live hiders
-   * and seekers see live seekers. At each ping, everyone gets everyone.
+   * Filter live locations by role and the leader's visibility settings.
+   * At each ping, everyone gets everyone.
    */
   viewFor(id: string) {
     const me = this.players.get(id);
     if (!me) throw new Error('no such player');
     const s = this.settings;
-    const sameTeam = (p: EPlayer) => {
+    const canHiderSeeSeeker = (p: EPlayer) => s.hidersSeeSeekers && me.role === 'hider' && p.role === 'seeker';
+    const canSeeLive = (p: EPlayer) => {
       if (me.role === 'referee') return true;
       if (p.id === me.id) return true;
       if (me.role === 'seeker' && !s.seekersSeeEachOther) return false;
-      return p.role === me.role;
+      return p.role === me.role || canHiderSeeSeeker(p);
     };
+    const canSeeSpeed = (p: EPlayer) => p.id === me.id || me.role === 'referee' || this.status === 'ended'
+      || (s.showTeamSpeed && p.role === me.role) || canHiderSeeSeeker(p);
     const live = [...this.players.values()]
-      .filter((p) => p.loc && p.role !== 'referee' && (sameTeam(p) || this.status === 'ended'))
+      .filter((p) => p.loc && p.role !== 'referee' && (canSeeLive(p) || this.status === 'ended'))
       .map((p) => ({
         id: p.id,
         lat: p.loc!.lat,
         lng: p.loc!.lng,
-        speed: p.id === me.id || s.showTeamSpeed || me.role === 'referee' || this.status === 'ended' ? p.loc!.speed : null,
+        speed: canSeeSpeed(p) ? p.loc!.speed : null,
         at: p.loc!.at,
       }));
     return {

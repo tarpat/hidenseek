@@ -25,7 +25,7 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 1. **Create or join.** One player creates a game and gets a 6-character code (or an invite link like `hidenseek://join/ABC123`). Everyone else joins with it. There's no sign-in. Your name, color and photo live on your phone.
 2. **Set up.** The leader assigns roles (by hand or randomly), drops a pin and sets the radius of the play area, and adjusts the rules. The leader can change nearly all of these during the game too.
 3. **Head start.** When the game starts, hiders get a head start (5 minutes by default) to hide. Seekers wait.
-4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, each side only sees its own teammates live. The hunt lasts 30 minutes by default.
+4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, the default is teammate-only live locations. The leader can share seekers' live positions and speeds with hiders. The hunt lasts 30 minutes by default.
 5. **Tag.** A seeker who catches a hider in person taps **Tag** in the app, and the hider becomes a seeker. Hiders can also mark themselves tagged.
 6. **Stay inside.** A player who leaves the play area triggers an alert to everyone with their location. Hiders then have 60 seconds to get back or they become seekers. Seekers who leave just get a warning. A hider who stops sharing their location for 2 minutes also becomes a seeker.
 7. **Win.** Seekers win if every hider is tagged before time runs out. Hiders win if at least one is still free when the clock ends.
@@ -173,7 +173,7 @@ To check the Live Activity, start the game with the app open, then return to the
 
 ### Leader settings (in the app)
 
-Hunt length, head start, ping interval, out-of-bounds grace period, how long an offline hider is tolerated, whether seekers are warned for leaving the area, whether hiders can tag themselves, late joining, seeker visibility between pings, teammate speed, chat and media on or off, and awards on or off. The play area (center and radius) is set from a map.
+Use the hours, minutes, and seconds wheels to set the hunt length, head start, ping interval, out-of-bounds grace period, and offline hider conversion time. The rules also control seeker warnings, hider self-tagging, late joining, live seeker locations, teammate speed, chat, media, and awards. Set the play area from the map. The app shows other connected players what changed when the leader updates a rule or the play area.
 
 ### Server limits
 
@@ -195,10 +195,10 @@ npm run test:unit  # rules engine and stats only
 npm run typecheck
 ```
 
-The 26 automated tests cover:
+The automated tests cover:
 - **Rules engine:** head start timing, pings, role-based visibility, tagging, geofence and GPS-noise handling, offline hiders, pause, late pings, and random role assignment
 - **Stats:** distance, speed, GPS glitch filtering, and route simplification
-- **End to end over real WebSockets and HTTP:** a full game from lobby to results, chat channel privacy, media relay (including byte-for-byte integrity and deletion after delivery), kick/leave/leader hand-over, bad input, and restart recovery including tampered and wrong-key snapshots
+- **End to end over real WebSockets and HTTP:** a full game from lobby to results, leader settings notifications, optional live seeker locations for hiders, chat channel privacy, media relay (including byte-for-byte integrity and deletion after delivery), kick/leave/leader hand-over, bad input, and restart recovery including tampered and wrong-key snapshots
 
 The iOS app builds with no errors or warnings, and its models decode real server messages. The SwiftUI screens, background location with the screen locked, camera, and Photos saving have no automated tests, so check those on a real phone.
 

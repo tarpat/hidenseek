@@ -47,12 +47,12 @@ A tagged hider becomes a seeker. There is no elimination, so nobody sits out.
 | Viewer | Live between pings | At each ping |
 |---|---|---|
 | Seeker | Seekers (self and teammates) | Everyone, as of that moment |
-| Hider | Hiders (self and teammates) | Everyone, as of that moment |
+| Hider | Hiders (self and teammates), plus seekers if the leader enables it | Everyone, as of that moment |
 | Referee | Everyone | n/a |
 
 A player converted to a seeker gets the seeker view only from then on. Their hiders-channel chat history is hidden until the game ends. After the game ends, everyone's live data and full routes are visible to everyone.
 
-Live **speed** follows the same rule as live location: a hider can't see seekers' speeds and vice versa, until the game ends. Teammates' speeds can be turned off by the leader.
+Players can see their own speed and, if enabled, their teammates' speeds. When hiders can see seekers live, they can also see seekers' speeds. The server shares all speeds with referees during the game and with everyone after the game ends.
 
 ### 1.4 Play area (geofence)
 
@@ -83,10 +83,13 @@ All editable before and during the game. The server clamps values to sane ranges
 | Hiders can tag themselves | on | |
 | Allow joining after start | on | Late joiners become seekers or hiders per setting (default seekers) |
 | Seekers see each other live | on | |
+| Hiders see seekers live | off | Shares seeker positions and speeds with hiders between pings |
 | Show teammates' speed | on | |
 | Chat / photos and videos | on / on | |
 | End-of-game awards | on | |
 | Play area center and radius | unset / 500 m | Set from a map |
+
+Timing values use hours, minutes, and seconds wheels. Other connected players receive a notification when the leader changes a rule or the play area.
 
 The leader can also pause and resume (all timers shift by the paused time), trigger an immediate ping, force a hider to become a seeker, change anyone's role, and remove players.
 
@@ -214,7 +217,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 |---|---|
 | `joined {code, playerId, token, epoch}` | Entry confirmed |
 | `state` | The player's filtered view of the game (section 4.4), sent immediately on structural changes and at most every 2 s for live positions |
-| `event` | Something happened: started, ping, out-of-bounds start or return, converted, paused, resumed, ended. Events are public |
+| `event` | Game lifecycle, pings, conversions, boundary events, and settings changes. Settings changes go to the other players |
 | `avatars` | Map of player id to small photo |
 | `chat`, `chat_ack` | An incoming message, and confirmation that the server took yours |
 | `track_ack` | How many route points the server holds for you |
@@ -236,9 +239,9 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 
 Every outgoing game payload is built by `viewFor(playerId)`:
 
-- **Between pings:** a hider receives live hider positions, a seeker receives live seeker positions, a referee receives everyone.
+- **Between pings:** a hider receives live hider positions and can optionally receive live seeker positions. A seeker receives live seeker positions according to the seeker visibility setting. A referee receives everyone.
 - **At a ping:** one ping carrying everyone's position goes to everyone.
-- **Speed** follows the same visibility as live position.
+- **Speed** is visible for yourself, optionally teammates, and seekers shared with hiders between pings. The server sends all speeds to referees and to all players when the game ends.
 - **Roster and counts** (names, roles, hiders left) go to everyone.
 - After a role change, the player's next `state` reflects their new role at once.
 - **Chat** is routed by the recipient's current role. A hider-channel message is never sent to a seeker.
@@ -405,7 +408,7 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 **Automated (26 tests, `npm test`)**
 - Rules engine (16): validation to start, the 35-minute timeline and ping times, pings carrying everyone, visibility between and at pings, a tagged hider's view, tagging rules and win condition, out-of-bounds with GPS noise and grace, seekers never converted, offline hiders, late pings after a restart, settings changes mid-game, random roles, referee view, nothing mutable after the end.
 - Stats (7): distance and speed, glitch and accuracy filtering, jitter, hider/seeker distance split, route simplification, downsampling.
-- End to end over real WebSockets and HTTP (3): a full game from lobby to results (roles, settings, head start, pings, visibility, tagging, chat channel privacy, lossless media relay with deletion after delivery, route upload edge cases, results); lobby behavior (random roles, bad codes and tokens, kick, late join rules, pause, leader hand-over, malformed input); and restart recovery (snapshot handback, leader wins over a staler snapshot, tampered or wrong-key snapshots rejected, route re-upload).
+- End to end over real WebSockets and HTTP covered by four tests. Coverage includes the full game flow, lobby behavior, leader settings notifications and optional live seeker visibility, and restart recovery.
 
 **Also verified**
 - The server builds and runs in production mode.
