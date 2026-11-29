@@ -25,7 +25,7 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 1. **Create or join.** One player creates a game and gets a 6-character code (or an invite link like `hidenseek://join/ABC123`). Everyone else joins with it. There's no sign-in. Your name, color and photo live on your phone.
 2. **Set up.** The leader assigns roles (by hand or randomly), drops a pin and sets the radius of the play area, and adjusts the rules. The leader can change nearly all of these during the game too.
 3. **Head start.** When the game starts, hiders get a head start (5 minutes by default) to hide. Seekers wait.
-4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, the default is teammate-only live locations. The leader can share seekers' live positions and speeds with hiders. The hunt lasts 30 minutes by default.
+4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, teammates' locations are live by default. The leader can also let hiders track seekers live. The hunt lasts 30 minutes by default.
 5. **Tag.** A seeker who catches a hider in person taps **Tag** in the app, and the hider becomes a seeker. Hiders can also mark themselves tagged.
 6. **Stay inside.** A player who leaves the play area triggers an alert to everyone with their location. Hiders then have 60 seconds to get back or they become seekers. Seekers who leave just get a warning. A hider who stops sharing their location for 2 minutes also becomes a seeker.
 7. **Win.** Seekers win if every hider is tagged before time runs out. Hiders win if at least one is still free when the clock ends.
@@ -39,14 +39,14 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Join codes, share links, and automatic rejoin if the app crashes or loses signal
 - Manual or random role assignment, plus a leader who can instead act as a referee who sees everyone
 - Circular play area with live out-of-bounds handling that tolerates GPS noise
-- Pings that show everyone's position to everyone, and server-enforced visibility between pings, so a modified app can't peek at the other team
+- Server-enforced visibility based on player roles and the leader's settings between pings
 - Pause and resume, a manual "ping now", leader role changes, and removing players
 - Late joining (leader setting), and automatic leader hand-over if the leader disconnects
-- A Live Activity counts down the head start, the next scheduled ping, and the time left after the last ping. The Lock Screen and expanded Dynamic Island show how many scheduled pings remain.
+- A Live Activity counts down the head start, the next scheduled ping, and the time left after the last ping. The Lock Screen and expanded Dynamic Island show your role and how many hiders are left. During the countdown to the next ping, they also show how many scheduled pings remain. On iOS 27 and later, the compact Dynamic Island can show just the phase icon when space is limited.
 
 **Tracking and results**
 - Live speed and distance for yourself, and teammates' speed (leader setting)
-- Full route recording on each phone, saved incrementally and uploaded in batches during play. The app resends missing points after reconnecting and uploads remaining points when the game ends.
+- Each phone records its full route and saves and uploads new points in batches about every 30 seconds during play. The app resends missing points after reconnecting and uploads remaining points when the game ends.
 - Results screen with every player's route overlaid on a map (the selected player's route is colored by speed), stats (distance, top speed, average moving speed, moving versus still time, time survived, tags), awards, and a speed-over-time chart
 - Imperial or metric units
 
@@ -65,7 +65,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 
 | Part | Technology |
 |---|---|
-| App | Swift, SwiftUI, MapKit, Swift Charts, CoreLocation (iOS 17+) |
+| App | Swift, SwiftUI, MapKit, Swift Charts, Core Location, ActivityKit and WidgetKit (iOS 17+) |
 | Server | Node.js 22, TypeScript, [`ws`](https://github.com/websockets/ws) (no framework, no database) |
 | Realtime | WebSockets for game state, HTTP for media upload/download |
 | Hosting | [Render](https://render.com) free web service |
@@ -101,7 +101,7 @@ Key ideas:
 
 ### Prerequisites
 
-- A Mac with Xcode (the version that supports iOS 17 or later) and [Homebrew](https://brew.sh)
+- A Mac with Xcode 27 or later and [Homebrew](https://brew.sh). The Live Activity extension uses an API from the iOS 27 SDK. See [Apple's Xcode system requirements](https://developer.apple.com/xcode/system-requirements/).
 - Node.js 20 or newer
 - An iPhone running iOS 17 or later
 - A free Apple ID. A paid Apple Developer account is **not** required.
@@ -173,7 +173,11 @@ To check the Live Activity, start the game with the app open, then return to the
 
 ### Leader settings (in the app)
 
-Use the hours, minutes, and seconds wheels to set the hunt length, head start, ping interval, out-of-bounds grace period, and offline hider conversion time. The rules also control seeker warnings, hider self-tagging, late joining, live seeker locations, teammate speed, chat, media, and awards. Set the play area from the map. The app shows other connected players what changed when the leader updates a rule or the play area.
+In **Game rules**, tap a duration to open the hours, minutes, and seconds wheels, then tap **Set** to apply it. The wheels cover the head start, hunt length, ping interval, out-of-bounds grace period, and offline hider conversion time. Set the offline hider conversion time to zero to turn it off. Other rules control seeker warnings, hider self-tagging, late joining, chat, media, and awards.
+
+Under **Players**, **Seekers see each other live** lets seekers track their teammates between pings. **Hiders see seekers live** is off by default. When enabled, hiders see seekers' positions and speeds between pings, even if **Show teammates' speed** is off.
+
+Set the play area from the map. When the leader changes a rule or the play area, other connected players see what changed in a banner and in game chat. With notifications enabled, they also get a local notification if the app receives the update in the background. Deploy the updated server and install the updated app to use the new settings and alerts.
 
 ### Server limits
 
@@ -218,14 +222,18 @@ hidenseek/
 │   ├── scripts/bot.ts       Fake player for solo testing
 │   └── test/                Unit and end-to-end tests
 └── ios/
-    ├── project.yml          XcodeGen project definition (permissions, URL scheme, background mode)
+    ├── project.yml               XcodeGen definition for the app and extension
+    ├── HideNSeekLiveActivity/     Lock Screen and Dynamic Island layouts
+    ├── Shared/                   Activity data shared by the app and extension
     └── HideNSeek/
-        ├── HideNSeekApp.swift   App entry, navigation by game state
-        ├── GameClient.swift     Connection, game state, tracking, chat, snapshots
-        ├── Models.swift         Data types shared with the server's JSON
+        ├── Assets.xcassets/          Radar-style Home Screen icon
+        ├── HideNSeekApp.swift         App entry, navigation by game state
+        ├── GameClient.swift          Connection, game state, tracking, chat, snapshots
+        ├── GameLiveActivity.swift    Starts, updates, and ends the Live Activity
+        ├── Models.swift              Data types shared with the server's JSON
         ├── HomeView / LobbyView / GameView / ChatView / ResultsView
-        ├── LocationService.swift  Background location
-        ├── Media.swift            Lossless photo/video handling, uploads, Photos saving
+        ├── LocationService.swift     Gameplay tracking and one-time map location
+        ├── Media.swift               Lossless photo/video handling, uploads, Photos saving
         └── ProfileStore / ChatStore / Storage   On-device storage
 ```
 
@@ -245,7 +253,7 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 - **Free Apple ID builds expire after 7 days** and must be re-signed. A paid Apple Developer account would remove this (and unlock TestFlight and push notifications) but isn't required.
 - **The free Render server sleeps** when idle and can restart at any time. A restart mid-game is recovered from the phones' snapshots, but if every phone is closed at that moment, the game is lost.
 - **Live Activities use local updates.** iOS displays the countdown from the last synced deadline, even when the app is suspended. Phase changes, pauses, and early endings update when the app receives game state. Open the app if the activity asks you to sync. A free Personal Team can run this build. Server-driven ActivityKit push updates require the paid Apple Developer Program.
-- **Battery:** continuous location starts when the phone receives the game start and stops when the game ends or you leave. **Use my location** in the play-area editor requests a single fix. Keep the app open in the lobby until the game starts so tracking is ready before you lock the phone. During play, the app uses a 10 m movement filter and sends live position and speed at most once every 5 seconds.
+- **Location and battery.** Continuous tracking starts when the phone receives active game state and stops when the game ends or you leave. Keep the app open until the game starts so tracking is ready before you lock the phone. The play-area editor's **Use my location** button requests a single fix. During play, the app uses a 10 m movement filter and sends live position and speed at most once every 5 seconds. If no new fix arrives, the running app resends its last fix after about 15–20 seconds.
 - **The GIPHY beta key** has a low hourly request limit, which is fine for a small group.
 - Lossless media means large files. Videos have no size limit in the app, but the free server rejects single files over 150 MB.
 
