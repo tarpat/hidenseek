@@ -12,7 +12,8 @@ struct HideNSeekApp: App {
                 .environment(profile)
                 .environment(client)
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { client.refreshLiveActivity() }
+                    if phase == .active { client.didBecomeActive() }
+                    if phase == .background { client.didEnterBackground() }
                 }
                 .onOpenURL { url in
                     // hidenseek://join/ABC123

@@ -46,7 +46,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 
 **Tracking and results**
 - Live speed and distance for yourself, and teammates' speed (leader setting)
-- Full route recording on each phone that's uploaded in the background and re-sent after dropouts, so the results map has no gaps
+- Full route recording on each phone, saved incrementally and uploaded in batches during play. The app resends missing points after reconnecting and uploads remaining points when the game ends.
 - Results screen with every player's route overlaid on a map (the selected player's route is colored by speed), stats (distance, top speed, average moving speed, moving versus still time, time survived, tags), awards, and a speed-over-time chart
 - Imperial or metric units
 
@@ -245,7 +245,7 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 - **Free Apple ID builds expire after 7 days** and must be re-signed. A paid Apple Developer account would remove this (and unlock TestFlight and push notifications) but isn't required.
 - **The free Render server sleeps** when idle and can restart at any time. A restart mid-game is recovered from the phones' snapshots, but if every phone is closed at that moment, the game is lost.
 - **Live Activities use local updates.** iOS displays the countdown from the last synced deadline, even when the app is suspended. Phase changes, pauses, and early endings update when the app receives game state. Open the app if the activity asks you to sync. A free Personal Team can run this build. Server-driven ActivityKit push updates require the paid Apple Developer Program.
-- **Battery:** the app uses background location with a 10 m movement filter and sends live position and speed at most once every 5 seconds. Continuous GPS tracking still uses battery.
+- **Battery:** continuous location starts when the phone receives the game start and stops when the game ends or you leave. **Use my location** in the play-area editor requests a single fix. Keep the app open in the lobby until the game starts so tracking is ready before you lock the phone. During play, the app uses a 10 m movement filter and sends live position and speed at most once every 5 seconds.
 - **The GIPHY beta key** has a low hourly request limit, which is fine for a small group.
 - Lossless media means large files. Videos have no size limit in the app, but the free server rejects single files over 150 MB.
 

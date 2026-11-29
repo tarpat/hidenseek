@@ -64,7 +64,7 @@ struct LobbyView: View {
                         else if s.center == nil { Text("No play area is set, so players won't be kept inside a boundary.").font(.footnote).foregroundStyle(.orange) }
                     }
                 } else {
-                    Section { Text("Waiting for the leader to start the game…").foregroundStyle(.secondary) }
+                    Section { Text("Keep the app open until the leader starts the game.").foregroundStyle(.secondary) }
                 }
             }
             .navigationTitle("Lobby")
@@ -268,6 +268,8 @@ struct GeofenceEditorView: View {
     @State private var center: CLLocationCoordinate2D?
     @State private var radius: Double
     @State private var camera: MapCameraPosition
+    @State private var locating = false
+    @State private var locationError = false
 
     init(initialCenter: LatLng?, initialRadius: Double) {
         _center = State(initialValue: initialCenter?.coordinate)
@@ -275,7 +277,7 @@ struct GeofenceEditorView: View {
         if let c = initialCenter {
             _camera = State(initialValue: .region(MKCoordinateRegion(center: c.coordinate, latitudinalMeters: initialRadius * 3, longitudinalMeters: initialRadius * 3)))
         } else {
-            _camera = State(initialValue: .userLocation(fallback: .automatic))
+            _camera = State(initialValue: .automatic)
         }
     }
 
@@ -283,28 +285,23 @@ struct GeofenceEditorView: View {
         VStack(spacing: 0) {
             MapReader { proxy in
                 Map(position: $camera) {
-                    UserAnnotation()
                     if let c = center {
                         MapCircle(center: c, radius: radius).foregroundStyle(.orange.opacity(0.15)).stroke(.orange, lineWidth: 3)
                         Marker("Center", coordinate: c).tint(.orange)
                     }
                 }
-                .mapControls { MapUserLocationButton(); MapCompass() }
+                .mapControls { MapCompass() }
                 .onTapGesture { point in
-                    if let c = proxy.convert(point, from: .local) { center = c; commit() }
+                    if let c = proxy.convert(point, from: .local) { locating = false; center = c; commit() }
                 }
             }
             VStack(spacing: 10) {
                 Text(center == nil ? "Tap the map to place the center of the play area" : "Radius: \(Int(radius)) m").font(.subheadline.bold())
                 Slider(value: $radius, in: 50...3000, step: 10) { editing in if !editing { commit() } }
                 HStack {
-                    Button("Use my location") {
-                        if let c = client.myLocation?.coordinate {
-                            center = c
-                            camera = .region(MKCoordinateRegion(center: c, latitudinalMeters: radius * 3, longitudinalMeters: radius * 3))
-                            commit()
-                        }
-                    }.buttonStyle(.bordered)
+                    Button(locating ? "Finding your location…" : "Use my location") { locating = true }
+                        .buttonStyle(.bordered)
+                        .disabled(locating)
                     Spacer()
                     Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
                 }
@@ -314,6 +311,21 @@ struct GeofenceEditorView: View {
         }
         .navigationTitle("Play area")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: locating) {
+            guard locating else { return }
+            let coordinate = await client.requestPlayAreaLocation()
+            guard !Task.isCancelled, locating else { return }
+            locating = false
+            guard let coordinate else { locationError = true; return }
+            center = coordinate
+            camera = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: radius * 3, longitudinalMeters: radius * 3))
+            commit()
+        }
+        .alert("Location unavailable", isPresented: $locationError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check location access in Settings or tap the map to place the center.")
+        }
     }
 
     private func commit() {

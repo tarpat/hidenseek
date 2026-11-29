@@ -45,16 +45,22 @@ final class GameClient {
     @ObservationIgnored private var firstMessage: [String: Any] = [:]
     @ObservationIgnored private var shouldRun = false
     @ObservationIgnored private var retry = 0
+    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
+    @ObservationIgnored private var wasInBackground = false
     @ObservationIgnored private var lastSent = Date.distantPast
     @ObservationIgnored private var offsetMs = 0.0
-    @ObservationIgnored private var timers: [Timer] = []
+    @ObservationIgnored private var connectionTimer: Timer?
+    @ObservationIgnored private var locationTimer: Timer?
     @ObservationIgnored private let location = LocationService()
     @ObservationIgnored private let liveActivity = GameLiveActivity()
     @ObservationIgnored private let track = TrackBuffer()
-    @ObservationIgnored private var trackInflight = Date.distantPast
+    @ObservationIgnored private var lastTrackCheckpoint = Date.distantPast
+    @ObservationIgnored private var trackUploadEnd = 0
     @ObservationIgnored private var lastTrackLoc: CLLocation?
     @ObservationIgnored private var lastTrackAt = Date.distantPast
     @ObservationIgnored private var flushing = false
+    @ObservationIgnored private var resultsBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var resultsTimeout: Task<Void, Never>?
     @ObservationIgnored private var lastPong = Date()
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
     @ObservationIgnored private var seenEvents = Set<String>()
@@ -66,10 +72,10 @@ final class GameClient {
         chat = c
         saver = MediaSaver(chat: c)
         location.onLocation = { [weak self] loc in
-            Task { @MainActor in self?.handle(location: loc) }
+            self?.handle(location: loc)
         }
         location.onAuthChange = { [weak self] st in
-            Task { @MainActor in self?.locationStatus = st }
+            self?.locationStatus = st
         }
         locationStatus = location.status
     }
@@ -149,8 +155,12 @@ final class GameClient {
         }
         shouldRun = false
         connecting = false
-        stopTimers()
-        location.stop()
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        connectionTimer?.invalidate()
+        connectionTimer = nil
+        stopGameLocation()
+        endResultsBackgroundTask()
         liveActivity.end()
         if let code = gameCode {
             chat.reset()
@@ -158,9 +168,9 @@ final class GameClient {
             if !GameFiles.hasResults(code) { GameFiles.delete(code) } else { SnapshotStore.delete(code: code) }
         }
         track.reset()
+        trackUploadEnd = 0
         gameCode = nil; token = nil; myID = nil; state = nil; results = nil; gameOver = false
         oob = [:]; avatars = [:]; unread = [:]; seenEvents = []; flushing = false; myDistanceM = 0
-        lastTrackLoc = nil
         status = "Not connected"
         UserDefaults.standard.removeObject(forKey: Self.sessionKey)
     }
@@ -174,6 +184,8 @@ final class GameClient {
 
     private func connect() {
         guard shouldRun else { return }
+        reconnectTask?.cancel()
+        reconnectTask = nil
         guard let url = URL(string: serverURL), url.scheme == "ws" || url.scheme == "wss" else {
             lastError = "Invalid server URL (must start with ws:// or wss://)"
             leave(tellServer: false)
@@ -181,6 +193,7 @@ final class GameClient {
         }
         status = retry == 0 ? "Connecting…" : "Reconnecting…"
         let t = URLSession.shared.webSocketTask(with: url)
+        task?.cancel(with: .goingAway, reason: nil)
         task = t
         t.maximumMessageSize = 4 * 1024 * 1024
         t.resume()
@@ -215,18 +228,21 @@ final class GameClient {
     }
 
     private func scheduleReconnect() {
-        guard shouldRun else { return }
+        guard shouldRun, reconnectTask == nil else { return }
         if gameCode == nil, retry >= 3 { // a fresh create/join that can't reach the server
             leave(tellServer: false)
             lastError = "Couldn't reach the server. Check the server address in Profile & Settings, and your connection."
             return
         }
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
         status = "Reconnecting…"
         retry += 1
         let delay = min(pow(2.0, Double(retry)), 15)
-        Task {
-            try? await Task.sleep(for: .seconds(delay))
-            if task == nil || shouldRun { connect() }
+        reconnectTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            self?.reconnectTask = nil
+            self?.connect()
         }
     }
 
@@ -297,12 +313,15 @@ final class GameClient {
         UserDefaults.standard.set(["code": m.code, "token": m.token, "server": serverURL, "id": m.playerId], forKey: Self.sessionKey)
         if isNewGame { beginLocalGame(code: m.code) }
         location.requestPermission()
-        location.start()
-        startTimers()
+        startConnectionTimer()
         resendOutbox()
         track.sentCount = 0 // the server's ack tells us what it really has (it may have restarted)
-        uploadTrack(force: true)
-        if state?.status == "ended" || gameOver { send(["type": "get_results"]) }
+        if gameOver {
+            flushTrack()
+            send(["type": "get_results"])
+        } else {
+            uploadTrack()
+        }
     }
 
     private func onError(_ m: ErrorMsg) {
@@ -327,13 +346,40 @@ final class GameClient {
         let now = Date()
         offsetMs = s.serverTime - now.timeIntervalSince1970 * 1000
         let oldRole = state?.role
+        let enteringGame = state?.status != "active" && s.status == "active"
         state = s
         if oldRole != nil, oldRole != s.role, s.role == .seeker, oldRole == .hider { /* banner comes from the converted event */ }
         switch s.status {
-        case "active": refreshLiveActivity(now: now)
+        case "active":
+            if enteringGame { lastTrackCheckpoint = now }
+            startGameLocation()
+            refreshLiveActivity(now: now)
         case "ended": onGameOver()
-        default: liveActivity.end()
+        default:
+            stopGameLocation()
+            liveActivity.end()
         }
+    }
+
+    func didEnterBackground() {
+        wasInBackground = true
+        track.saveIfNeeded()
+    }
+
+    func didBecomeActive() {
+        let returningFromBackground = wasInBackground
+        wasInBackground = false
+        if returningFromBackground, shouldRun, gameCode != nil,
+           state?.status == "lobby" || task == nil || Date().timeIntervalSince(lastPong) > 35 {
+            connect()
+            return
+        }
+        startGameLocation()
+        refreshLiveActivity()
+    }
+
+    func requestPlayAreaLocation() async -> CLLocationCoordinate2D? {
+        await location.requestFix()?.coordinate
     }
 
     func refreshLiveActivity(now: Date = .now) {
@@ -436,6 +482,7 @@ final class GameClient {
     // MARK: Location & track
 
     private func handle(location loc: CLLocation) {
+        guard state?.status == "active", !gameOver else { return }
         myLocation = loc
         mySpeed = max(0, loc.speed)
         recordTrack(loc)
@@ -444,7 +491,7 @@ final class GameClient {
 
     private func sendLocation(_ loc: CLLocation) {
         let now = Date()
-        guard gameCode != nil, now.timeIntervalSince(lastSent) >= 5 else { return }
+        guard gameCode != nil, status == "Connected", now.timeIntervalSince(lastSent) >= 5 else { return }
         lastSent = now
         send(["type": "location", "lat": loc.coordinate.latitude, "lng": loc.coordinate.longitude,
               "acc": max(0, loc.horizontalAccuracy), "speed": max(0, loc.speed)])
@@ -466,77 +513,115 @@ final class GameClient {
         }
     }
 
-    private func startTimers() {
-        stopTimers()
+    private func startGameLocation() {
+        guard state?.status == "active", !gameOver, locationTimer == nil,
+              UIApplication.shared.applicationState != .background || location.status == .authorizedAlways else { return }
+        location.start()
         // Keepalive: CoreLocation sends nothing while you stand still, so re-send the last fix.
-        timers.append(Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+        locationTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let loc = self.myLocation else { return }
+                guard let self, self.state?.status == "active", !self.gameOver, let loc = self.myLocation else { return }
                 if Date().timeIntervalSince(self.lastSent) >= 15 { self.sendLocation(loc) }
                 // While standing still, still record a track point so "still time" is measured.
-                if self.state?.status == "active", Date().timeIntervalSince(self.lastTrackAt) >= 5 {
+                if Date().timeIntervalSince(self.lastTrackAt) >= 5 {
                     self.track.append([self.serverNow, loc.coordinate.latitude, loc.coordinate.longitude, 0, max(0, loc.horizontalAccuracy)])
                     self.lastTrackAt = Date()
                 }
             }
-        })
-        timers.append(Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+        }
+    }
+
+    private func stopGameLocation() {
+        guard let locationTimer else { return }
+        location.stop()
+        locationTimer.invalidate()
+        self.locationTimer = nil
+        myLocation = nil
+        mySpeed = 0
+        lastSent = .distantPast
+        lastTrackAt = .distantPast
+        lastTrackLoc = nil
+    }
+
+    private func startConnectionTimer() {
+        connectionTimer?.invalidate()
+        connectionTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.uploadTrack(force: false)
-                self?.track.saveIfNeeded()
                 guard let self else { return }
                 self.send(["type": "ping"])
                 if Date().timeIntervalSince(self.lastPong) > 35, self.shouldRun, self.status == "Connected" {
-                    // The connection looks dead even though iOS hasn't said so. Drop it and reconnect.
-                    let t = self.task
-                    self.task = nil
-                    t?.cancel(with: .goingAway, reason: nil)
-                    self.lastPong = Date()
                     self.scheduleReconnect()
                 }
+                let now = Date()
+                if self.state?.status == "active", !self.gameOver, now.timeIntervalSince(self.lastTrackCheckpoint) >= 30 {
+                    self.lastTrackCheckpoint = now
+                    self.track.saveIfNeeded()
+                    self.uploadTrack()
+                }
             }
-        })
+        }
     }
 
-    private func stopTimers() {
-        timers.forEach { $0.invalidate() }
-        timers = []
+    private func uploadTrack() {
+        trackUploadEnd = track.points.count
+        sendNextTrackBatch()
     }
 
-    private func uploadTrack(force: Bool) {
-        guard gameCode != nil, track.sentCount < track.points.count else { return }
-        if !force, Date().timeIntervalSince(trackInflight) < 8 { return }
-        trackInflight = Date()
-        let batch = Array(track.points[track.sentCount..<min(track.points.count, track.sentCount + 300)])
+    private func sendNextTrackBatch() {
+        guard status == "Connected", track.sentCount < trackUploadEnd else { return }
+        let batch = Array(track.points[track.sentCount..<min(trackUploadEnd, track.sentCount + 300)])
         send(["type": "track_batch", "from": track.sentCount, "points": batch])
     }
 
     private func onTrackAck(_ count: Int) {
-        track.sentCount = min(count, track.points.count)
-        trackInflight = .distantPast
-        if track.sentCount < track.points.count {
-            uploadTrack(force: true) // keep going until the server has everything
-        } else if flushing {
-            flushing = false
-            send(["type": "track_done"])
+        let previous = track.sentCount
+        track.sentCount = min(max(0, count), track.points.count)
+        if track.sentCount < trackUploadEnd {
+            if previous != track.sentCount { sendNextTrackBatch() }
+        } else {
+            finishTrackUpload()
         }
     }
 
     // MARK: Game over & results
 
+    private func flushTrack() {
+        flushing = true
+        uploadTrack()
+        if track.sentCount >= trackUploadEnd { finishTrackUpload() }
+    }
+
+    private func finishTrackUpload() {
+        guard flushing else { return }
+        flushing = false
+        send(["type": "track_done"])
+        if results != nil { endResultsBackgroundTask() }
+    }
+
     private func onGameOver() {
         guard !gameOver else { return }
         gameOver = true
+        resultsBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish game route") { [weak self] in
+            self?.endResultsBackgroundTask()
+        }
+        stopGameLocation()
         liveActivity.end()
         if let code = gameCode { SnapshotStore.delete(code: code) }
         track.saveIfNeeded()
         // Flush the rest of the route so the results map is complete, then tell the server we're done.
-        flushing = true
-        if track.sentCount >= track.points.count { onTrackAck(track.points.count) } else { uploadTrack(force: true) }
-        Task {
-            try? await Task.sleep(for: .seconds(10))
-            if flushing { flushing = false; send(["type": "track_done"]) }
+        flushTrack()
+        resultsTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            self?.endResultsBackgroundTask()
         }
+    }
+
+    private func endResultsBackgroundTask() {
+        resultsTimeout?.cancel()
+        resultsTimeout = nil
+        guard resultsBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(resultsBackgroundTask)
+        resultsBackgroundTask = .invalid
     }
 
     private func onResults(_ r: Results) {
@@ -545,7 +630,8 @@ final class GameClient {
             HistoryStore.save(results: r, code: code)
             chat.saveNow()
         }
-        location.stop()
+        stopGameLocation()
+        if !flushing { endResultsBackgroundTask() }
         if profile?.autoSaveMedia == true { Task { await saver.save() } }
     }
 
