@@ -47,12 +47,12 @@ A tagged hider becomes a seeker. There is no elimination, so nobody sits out.
 | Viewer | Live between pings | At each ping |
 |---|---|---|
 | Seeker | Seekers (self and teammates) | Everyone, as of that moment |
-| Hider | Hiders (self and teammates) | Everyone, as of that moment |
+| Hider | Hiders (self and teammates), plus seekers if the leader enables it | Everyone, as of that moment |
 | Referee | Everyone | n/a |
 
 A player converted to a seeker gets the seeker view only from then on. Their hiders-channel chat history is hidden until the game ends. After the game ends, everyone's live data and full routes are visible to everyone.
 
-Live **speed** follows the same rule as live location: a hider can't see seekers' speeds and vice versa, until the game ends. Teammates' speeds can be turned off by the leader.
+Players can see their own speed and, if enabled, their teammates' speeds. When hiders can see seekers live, they can also see seekers' speeds. The server shares all speeds with referees during the game and with everyone after the game ends.
 
 ### 1.4 Play area (geofence)
 
@@ -66,7 +66,7 @@ A circle: center and radius (10 m to 50 km on the server; the app's slider offer
 
 ### 1.5 Offline hiders
 
-A hider who sends no location for 2 minutes (airplane mode, killed app, no location permission) is converted to a seeker. This closes the loophole of going dark to avoid pings. The setting is configurable and 0 turns it off. The app re-sends its last fix at least every 15 seconds so a hider standing still in a hiding spot isn't mistaken for offline. After a server restart or a pause, these timers are reset so nobody is converted because of downtime.
+A hider who sends no location for 2 minutes (airplane mode, killed app, no location permission) is converted to a seeker. This closes the loophole of going dark to avoid pings. The setting is configurable and 0 turns it off. While the app is running, it checks every 5 seconds and resends its last fix once 15 seconds have elapsed without a report. After a server restart or a pause, these timers are reset so nobody is converted because of downtime.
 
 ### 1.6 Leader settings
 
@@ -83,10 +83,13 @@ All editable before and during the game. The server clamps values to sane ranges
 | Hiders can tag themselves | on | |
 | Allow joining after start | on | Late joiners become seekers or hiders per setting (default seekers) |
 | Seekers see each other live | on | |
+| Hiders see seekers live | off | Shares seeker positions and speeds with hiders between pings |
 | Show teammates' speed | on | |
 | Chat / photos and videos | on / on | |
 | End-of-game awards | on | |
 | Play area center and radius | unset / 500 m | Set from a map |
+
+Timing values use hours, minutes, and seconds wheels. Other connected players receive a notification when the leader changes a rule or the play area.
 
 The leader can also pause and resume (all timers shift by the paused time), trigger an immediate ping, force a hider to become a seeker, change anyone's role, and remove players.
 
@@ -125,7 +128,7 @@ Per-player stats: total distance (split into hider and seeker distance for conve
 | Notifications | Local notifications and haptics for pings, tags, out-of-bounds, chat | Built |
 | Replay scrubber | Animated playback of a finished game | Not built (routes are kept at full resolution so it can be added) |
 | Players pick their own role | Optional lobby mode | Not built |
-| Live Activities | Countdown on the lock screen and Dynamic Island | Not built |
+| Live Activities | Head-start and hunt countdown on the Lock Screen and Dynamic Island | Implemented with on-device ActivityKit updates |
 | Chat backfill | Phones syncing missed messages from each other | Not built (decided against) |
 | Push (APNs), TestFlight, App Store | Need a paid Apple account | Out of scope |
 
@@ -199,7 +202,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | `create`, `join {code}` | Start or join a game. Carry `name`, `color`, and a small base64 `avatar` |
 | `rejoin {code, token}` | Resume as the same player |
 | `restore {code, token, version, blob}` | Hand the server an encrypted snapshot after a restart |
-| `location {lat, lng, acc, speed}` | Live position, about every 3 s while moving and at least every 15 s otherwise |
+| `location {lat, lng, acc, speed}` | Live position and speed, at most once every 5 s, with cached fixes resent after about 15–20 s while idle |
 | `track_batch {from, points}` | Route history starting at point index `from`. The server replies `track_ack {epoch, count}` |
 | `track_done` | The phone has uploaded its full route after the game ended |
 | `set_role`, `assign_random`, `update_settings`, `set_geofence` | Leader only |
@@ -214,7 +217,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 |---|---|
 | `joined {code, playerId, token, epoch}` | Entry confirmed |
 | `state` | The player's filtered view of the game (section 4.4), sent immediately on structural changes and at most every 2 s for live positions |
-| `event` | Something happened: started, ping, out-of-bounds start or return, converted, paused, resumed, ended. Events are public |
+| `event` | Game lifecycle, pings, conversions, boundary events, and settings changes. Settings changes go to the other players |
 | `avatars` | Map of player id to small photo |
 | `chat`, `chat_ack` | An incoming message, and confirmation that the server took yours |
 | `track_ack` | How many route points the server holds for you |
@@ -236,9 +239,9 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 
 Every outgoing game payload is built by `viewFor(playerId)`:
 
-- **Between pings:** a hider receives live hider positions, a seeker receives live seeker positions, a referee receives everyone.
+- **Between pings:** a hider receives live hider positions and can optionally receive live seeker positions. A seeker receives live seeker positions according to the seeker visibility setting. A referee receives everyone.
 - **At a ping:** one ping carrying everyone's position goes to everyone.
-- **Speed** follows the same visibility as live position.
+- **Speed** is visible for yourself, optionally teammates, and seekers shared with hiders between pings. The server sends all speeds to referees and to all players when the game ends.
 - **Roster and counts** (names, roles, hiders left) go to everyone.
 - After a role change, the player's next `state` reflects their new role at once.
 - **Chat** is routed by the recipient's current role. A hider-channel message is never sent to a seeker.
@@ -317,8 +320,9 @@ The root view picks the screen from the game state: Home (no game), a connecting
 
 ### 5.3 Location and background operation
 
-- The app asks for When In Use, then Always, and runs a background location session (`UIBackgroundModes: location`, with the blue status indicator). That session keeps the app alive with the screen locked, so the WebSocket stays open without push notifications.
-- Location uses best accuracy and a 5 m distance filter. CoreLocation sends nothing while you stand still, so a timer re-sends the last fix at least every 15 seconds and records a stationary track point every 5 seconds.
+- The app asks for When In Use, then Always. The play-area editor requests a single fix when the leader taps **Use my location**. The continuous background session (`UIBackgroundModes: location`) starts when the app receives active game state and stops when the game ends or the player leaves.
+- An iPhone suspended in the lobby may miss the start event while locked. On return to the foreground, the app rejoins to fetch current state and starts tracking if the game is active.
+- Location uses best accuracy and a 10 m distance filter. The app waits at least 5 seconds between live reports. When fixes are sparse, a timer resends the last fix and records a stationary track point every 5 seconds during the game.
 - If location permission is denied, the HUD warns that the player will be removed as a hider.
 
 ### 5.4 Connection handling
@@ -335,12 +339,14 @@ Everything for one game is in `Documents/Games/<CODE>/`:
 ```
 chat.json      this game's messages
 media/         received and sent photos and videos
-track.json     this phone's full route (survives an app kill)
+track.jsonl    append-only batches of route points
 snapshot.json  latest encrypted snapshot (deleted when the game ends)
 results.json   final results, which makes it a "past game"
 ```
 
 Profile and preferences are in UserDefaults, with the avatar in Application Support. Leaving a game before it has results deletes its folder. Finished games stay until the player deletes them.
+
+The app saves and uploads new route points about every 30 seconds during play. It checkpoints the route when entering the background and saves and flushes remaining points at game end. Older `track.json` files are used as the starting route when present.
 
 ### 5.6 Media pipeline
 
@@ -405,7 +411,7 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 **Automated (26 tests, `npm test`)**
 - Rules engine (16): validation to start, the 35-minute timeline and ping times, pings carrying everyone, visibility between and at pings, a tagged hider's view, tagging rules and win condition, out-of-bounds with GPS noise and grace, seekers never converted, offline hiders, late pings after a restart, settings changes mid-game, random roles, referee view, nothing mutable after the end.
 - Stats (7): distance and speed, glitch and accuracy filtering, jitter, hider/seeker distance split, route simplification, downsampling.
-- End to end over real WebSockets and HTTP (3): a full game from lobby to results (roles, settings, head start, pings, visibility, tagging, chat channel privacy, lossless media relay with deletion after delivery, route upload edge cases, results); lobby behavior (random roles, bad codes and tokens, kick, late join rules, pause, leader hand-over, malformed input); and restart recovery (snapshot handback, leader wins over a staler snapshot, tampered or wrong-key snapshots rejected, route re-upload).
+- End to end over real WebSockets and HTTP covered by four tests. Coverage includes the full game flow, lobby behavior, leader settings notifications and optional live seeker visibility, and restart recovery.
 
 **Also verified**
 - The server builds and runs in production mode.
@@ -477,7 +483,6 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 
 **Possible future work**
 - Animated replay of a finished game.
-- Live Activities and the Dynamic Island countdown.
 - Letting players choose their own role in the lobby.
 - Polygon play areas, spectators, and power-ups.
 - Push notifications and TestFlight, if a paid Apple account is ever bought.

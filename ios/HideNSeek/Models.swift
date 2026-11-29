@@ -28,7 +28,46 @@ struct GameSettings: Codable, Equatable {
     var mediaEnabled: Bool
     var showTeamSpeed: Bool
     var seekersSeeEachOther: Bool
+    var hidersSeeSeekers: Bool?
     var awards: Bool
+
+    var showSeekersToHiders: Bool {
+        get { hidersSeeSeekers ?? false }
+        set { hidersSeeSeekers = newValue }
+    }
+
+    func describeChanges(_ keys: [String]) -> [String] {
+        func toggle(_ name: String, _ enabled: Bool) -> String {
+            "\(name): \(enabled ? "on" : "off")"
+        }
+
+        var details = keys.compactMap { key -> String? in
+            switch key {
+            case "durationMs": return "Hunt length: \(Fmt.duration(durationMs))"
+            case "headStartMs": return "Head start: \(Fmt.duration(headStartMs))"
+            case "pingIntervalMs": return "Ping interval: \(Fmt.duration(pingIntervalMs))"
+            case "graceMs": return "Out-of-bounds grace: \(Fmt.duration(graceMs))"
+            case "warnSeekers": return toggle("Warn seekers who leave the area", warnSeekers)
+            case "darkHiderMs": return darkHiderMs == 0 ? "Offline hider conversion: off" : "Offline hider conversion: after \(Fmt.duration(darkHiderMs))"
+            case "hiderSelfTag": return toggle("Hider self-tagging", hiderSelfTag)
+            case "allowLateJoin": return toggle("Late joining", allowLateJoin)
+            case "lateJoinRole": return "Late joiners become \(lateJoinRole)s"
+            case "chatEnabled": return toggle("Chat", chatEnabled)
+            case "mediaEnabled": return toggle("Photos and videos", mediaEnabled)
+            case "showTeamSpeed": return toggle("Teammate speed", showTeamSpeed)
+            case "seekersSeeEachOther": return toggle("Seekers see each other live", seekersSeeEachOther)
+            case "hidersSeeSeekers": return toggle("Hiders see seekers live", showSeekersToHiders)
+            case "awards": return toggle("End-of-game awards", awards)
+            default: return nil
+            }
+        }
+        if keys.contains("center") {
+            details.insert("Play area changed. Radius is \(radiusM.formatted()) m.", at: 0)
+        } else if keys.contains("radiusM") {
+            details.insert("Play area radius changed to \(radiusM.formatted()) m", at: 0)
+        }
+        return details
+    }
 }
 
 struct Timing: Codable, Equatable {
@@ -96,7 +135,10 @@ struct GameEventMsg: Codable, Identifiable {
     var reason: String?
     var by: String?
     var winner: String?
-    var id: String { "\(type)-\(at)-\(playerId ?? "")" }
+    var changeId: String?
+    var changedKeys: [String]?
+    var settings: GameSettings?
+    var id: String { changeId ?? "\(type)-\(at)-\(playerId ?? "")" }
 }
 
 struct ChatEnvelope: Codable {
@@ -186,6 +228,9 @@ struct Results: Codable {
 // MARK: Formatting
 
 enum Fmt {
+    static func duration(_ ms: Double) -> String {
+        Duration.seconds(ms / 1000).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated))
+    }
     static func speed(_ mps: Double, metric: Bool) -> String {
         metric ? String(format: "%.1f km/h", mps * 3.6) : String(format: "%.1f mph", mps * 2.23694)
     }

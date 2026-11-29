@@ -66,6 +66,65 @@ class Client {
 
 const fast = { resultsDelayMs: 500, tickMs: 50, statePushMs: 50, restoreWindowMs: 500, secret: 'test-secret' };
 
+test('leader settings notify other players and optionally reveal live seeker positions to hiders', async () => {
+  const app = createApp(fast);
+  const port = await app.listen(0);
+  try {
+    const leader = await Client.connect(port);
+    leader.send({ type: 'create', name: 'Leader' });
+    await until(() => leader.code);
+    const hider = await Client.connect(port);
+    const seeker = await Client.connect(port);
+    hider.send({ type: 'join', code: leader.code, name: 'Hider' });
+    seeker.send({ type: 'join', code: leader.code, name: 'Seeker' });
+    await until(() => hider.id && seeker.id);
+
+    const changes = (client: Client) => client.events.filter((e) => e.type === 'settings_changed');
+    await hider.expectError(() => hider.send({ type: 'update_settings', patch: { hidersSeeSeekers: true } }), /leader/);
+    assert.equal(hider.state.settings.hidersSeeSeekers, false);
+    leader.send({ type: 'set_geofence', lat: 30, lng: -97, radius: 800 });
+    await until(() => changes(hider).length === 1 && changes(seeker).length === 1);
+    const areaChange = changes(hider)[0];
+    assert.deepEqual(areaChange.changedKeys, ['center', 'radiusM']);
+    assert.deepEqual(areaChange.settings.center, { lat: 30, lng: -97 });
+    assert.equal(areaChange.settings.radiusM, 800);
+    assert.equal(areaChange.changeId, changes(seeker)[0].changeId);
+
+    leader.send({ type: 'set_geofence', lat: 30, lng: -97, radius: 800 });
+    leader.send({ type: 'update_settings', patch: { hidersSeeSeekers: 'true' } });
+    leader.send({ type: 'set_role', playerId: leader.id, role: 'referee' });
+    leader.send({ type: 'set_role', playerId: hider.id, role: 'hider' });
+    leader.send({ type: 'set_role', playerId: seeker.id, role: 'seeker' });
+    leader.send({ type: 'update_settings', patch: { headStartMs: 0 } });
+    leader.send({ type: 'start' });
+    await until(() => hider.state?.status === 'active' && seeker.state?.status === 'active');
+    assert.deepEqual(changes(hider).map((e) => e.changedKeys), [['center', 'radiusM'], ['headStartMs']]);
+
+    seeker.send({ type: 'location', lat: 30, lng: -97, acc: 5, speed: 2 });
+    hider.send({ type: 'location', lat: 30.0001, lng: -97, acc: 5, speed: 1 });
+    await until(() => hider.state.live.some((p: any) => p.id === hider.id) && seeker.state.live.some((p: any) => p.id === seeker.id));
+    assert.equal(hider.state.live.some((p: any) => p.id === seeker.id), false);
+
+    leader.send({ type: 'update_settings', patch: { hidersSeeSeekers: true, seekersSeeEachOther: false, showTeamSpeed: false } });
+    await until(() => hider.state.settings.hidersSeeSeekers && seeker.state.settings.hidersSeeSeekers);
+    const enabled = changes(hider)[2];
+    assert.deepEqual(new Set(enabled.changedKeys), new Set(['hidersSeeSeekers', 'seekersSeeEachOther', 'showTeamSpeed']));
+    assert.equal(enabled.settings.hidersSeeSeekers, true);
+    const liveSeeker = hider.state.live.find((p: any) => p.id === seeker.id);
+    assert.equal(liveSeeker.lat, 30);
+    assert.equal(liveSeeker.speed, 2);
+    assert.equal(seeker.state.live.some((p: any) => p.id === hider.id), false);
+
+    leader.send({ type: 'update_settings', patch: { hidersSeeSeekers: false } });
+    await until(() => !hider.state.settings.hidersSeeSeekers && !leader.state.settings.hidersSeeSeekers);
+    assert.equal(hider.state.live.some((p: any) => p.id === seeker.id), false);
+    assert.equal(changes(hider)[3].settings.hidersSeeSeekers, false);
+    assert.equal(changes(leader).length, 0);
+  } finally {
+    await app.close();
+  }
+});
+
 test('a full game: roles, head start, pings, visibility, tagging, chat, media, tracks, results', async () => {
   const app = createApp(fast);
   const port = await app.listen(0);

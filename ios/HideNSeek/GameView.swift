@@ -109,7 +109,7 @@ struct GameMap: View {
             if let g = s?.settings, let c = g.center {
                 MapCircle(center: c.coordinate, radius: g.radiusM).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
             }
-            // Teammates, live
+            // Live positions shared with this player
             ForEach((s?.live ?? []).filter { $0.id != client.myID }) { p in
                 Annotation(label(p), coordinate: p.coordinate) { dot(p.id, faded: false) }
             }
@@ -131,7 +131,9 @@ struct GameMap: View {
     }
 
     private func label(_ p: LivePos) -> String {
-        guard let v = p.speed, client.state?.settings.showTeamSpeed == true || client.state?.status == "ended" else { return client.name(p.id) }
+        let sharedSeeker = client.myRole == .hider && client.player(p.id)?.role == .seeker
+            && client.state?.settings.showSeekersToHiders == true
+        guard let v = p.speed, sharedSeeker || client.state?.settings.showTeamSpeed == true || client.state?.status == "ended" else { return client.name(p.id) }
         return "\(client.name(p.id)) · \(Fmt.speed(v, metric: client.metric))"
     }
 

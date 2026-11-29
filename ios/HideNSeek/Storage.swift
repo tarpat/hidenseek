@@ -1,7 +1,7 @@
 import Foundation
 
 /// Everything for one game lives in Documents/Games/<CODE>/ on this phone:
-/// chat.json, media/, track.json, snapshot.json, results.json.
+/// chat.json, media/, track.jsonl, snapshot.json, results.json.
 enum GameFiles {
     static var root: URL {
         let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Games")
@@ -42,22 +42,67 @@ enum GameFiles {
 final class TrackBuffer {
     private(set) var points: [[Double]] = [] // [t(ms, server clock), lat, lng, speed, accuracy]
     var sentCount = 0
-    private var code: String?
-    private var dirty = false
+    private var journalURL: URL?
+    private var savedCount = 0
+    private var journalEnd: UInt64?
 
     func load(code: String) {
-        self.code = code
-        if let d = try? Data(contentsOf: GameFiles.dir(code).appendingPathComponent("track.json")),
-           let p = try? JSONDecoder().decode([[Double]].self, from: d) { points = p }
-        sentCount = 0 // the server's ack tells us what it already has
+        reset()
+        let directory = GameFiles.dir(code)
+        let url = directory.appendingPathComponent("track.jsonl")
+        let decoder = JSONDecoder()
+        if let legacy = try? Data(contentsOf: directory.appendingPathComponent("track.json")),
+           let previous = try? decoder.decode([[Double]].self, from: legacy) {
+            points = previous
+        }
+        journalURL = url
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard let journal = try? Data(contentsOf: url) else { return }
+            var offset: UInt64 = 0
+            // Each complete line is a batch. Ignore a partial tail left by an interrupted write.
+            for line in journal.split(separator: 0x0A, omittingEmptySubsequences: false).dropLast() {
+                guard let batch = try? decoder.decode([[Double]].self, from: Data(line)) else { break }
+                points.append(contentsOf: batch)
+                offset += UInt64(line.count + 1)
+            }
+            journalEnd = offset
+        } else {
+            journalEnd = 0
+        }
+        savedCount = points.count
     }
-    func append(_ p: [Double]) { points.append(p); dirty = true }
+
+    func append(_ p: [Double]) { points.append(p) }
+
     func saveIfNeeded() {
-        guard dirty, let code, let d = try? JSONEncoder().encode(points) else { return }
-        try? d.write(to: GameFiles.dir(code).appendingPathComponent("track.json"), options: .atomic)
-        dirty = false
+        guard let journalURL, let journalEnd, savedCount < points.count,
+              var data = try? JSONEncoder().encode(Array(points[savedCount...])) else { return }
+        data.append(0x0A)
+        if !FileManager.default.fileExists(atPath: journalURL.path) {
+            guard journalEnd == 0, FileManager.default.createFile(atPath: journalURL.path, contents: nil) else { return }
+        }
+        do {
+            let handle = try FileHandle(forWritingTo: journalURL)
+            defer { try? handle.close() }
+            let length = try handle.seekToEnd()
+            guard length >= journalEnd else { return }
+            if length > journalEnd { try handle.truncate(atOffset: journalEnd) }
+            try handle.seek(toOffset: journalEnd)
+            try handle.write(contentsOf: data)
+            self.journalEnd = journalEnd + UInt64(data.count)
+            savedCount = points.count
+        } catch {
+            // Keep the uncommitted points for the next checkpoint.
+        }
     }
-    func reset() { points = []; sentCount = 0; code = nil; dirty = false }
+
+    func reset() {
+        points = []
+        sentCount = 0
+        journalURL = nil
+        journalEnd = nil
+        savedCount = 0
+    }
 }
 
 /// Latest encrypted game snapshot from the server. We can't read it; we only hand it back after a server restart.

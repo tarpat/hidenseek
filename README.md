@@ -25,7 +25,7 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 1. **Create or join.** One player creates a game and gets a 6-character code (or an invite link like `hidenseek://join/ABC123`). Everyone else joins with it. There's no sign-in. Your name, color and photo live on your phone.
 2. **Set up.** The leader assigns roles (by hand or randomly), drops a pin and sets the radius of the play area, and adjusts the rules. The leader can change nearly all of these during the game too.
 3. **Head start.** When the game starts, hiders get a head start (5 minutes by default) to hide. Seekers wait.
-4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, each side only sees its own teammates live. The hunt lasts 30 minutes by default.
+4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, the default is teammate-only live locations. The leader can share seekers' live positions and speeds with hiders. The hunt lasts 30 minutes by default.
 5. **Tag.** A seeker who catches a hider in person taps **Tag** in the app, and the hider becomes a seeker. Hiders can also mark themselves tagged.
 6. **Stay inside.** A player who leaves the play area triggers an alert to everyone with their location. Hiders then have 60 seconds to get back or they become seekers. Seekers who leave just get a warning. A hider who stops sharing their location for 2 minutes also becomes a seeker.
 7. **Win.** Seekers win if every hider is tagged before time runs out. Hiders win if at least one is still free when the clock ends.
@@ -42,10 +42,11 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Pings that show everyone's position to everyone, and server-enforced visibility between pings, so a modified app can't peek at the other team
 - Pause and resume, a manual "ping now", leader role changes, and removing players
 - Late joining (leader setting), and automatic leader hand-over if the leader disconnects
+- A Live Activity counts down the head start, the next scheduled ping, and the time left after the last ping. The Lock Screen and expanded Dynamic Island show how many scheduled pings remain.
 
 **Tracking and results**
 - Live speed and distance for yourself, and teammates' speed (leader setting)
-- Full route recording on each phone that's uploaded in the background and re-sent after dropouts, so the results map has no gaps
+- Full route recording on each phone, saved incrementally and uploaded in batches during play. The app resends missing points after reconnecting and uploads remaining points when the game ends.
 - Results screen with every player's route overlaid on a map (the selected player's route is colored by speed), stats (distance, top speed, average moving speed, moving versus still time, time survived, tags), awards, and a speed-over-time chart
 - Imperial or metric units
 
@@ -125,10 +126,10 @@ open HideNSeek.xcodeproj
 ```
 
 In Xcode:
-1. Select the **HideNSeek** target and open **Signing & Capabilities**.
-2. Set **Team** to your free Personal Team. If you don't see one, add your Apple ID under **Xcode → Settings → Accounts**.
-3. Plug in your iPhone, enable **Developer Mode** (Settings → Privacy & Security), choose the phone as the destination, and press **Run**.
-4. On the phone, trust your developer certificate under **Settings → General → VPN & Device Management**.
+1. In **Signing & Capabilities**, select the same free **Personal Team** for both **HideNSeek** and **HideNSeekLiveActivity**. If you don't see one, add your Apple Account under **Xcode → Settings → Accounts**.
+2. If Xcode reports an unavailable bundle identifier, give the app a unique identifier and use that same identifier with `.LiveActivity` appended for the extension.
+3. Plug in and unlock your iPhone. Tap **Trust** if prompted. Enable **Developer Mode** in **Settings → Privacy & Security** if Xcode asks for it.
+4. Select the **HideNSeek** scheme and your iPhone as the destination, then press **Run**. If prompted to trust the developer certificate, do so under **Settings → General → VPN & Device Management**.
 
 `xcodegen generate` recreates the Xcode project from `project.yml` and **clears your signing team**, so pick it again after regenerating.
 
@@ -158,6 +159,8 @@ npm run bot -- <GAME CODE> Bot1     # a fake player that walks in circles around
 
 Create a game on your phone, add one or two bots, assign roles in the lobby, set a play area, and start. Use short rules (a 1-minute head start and 1-minute pings) to see a whole game quickly. To point a bot at Render, set `URL=wss://<your-service>.onrender.com/ws`.
 
+To check the Live Activity, start the game with the app open, then return to the Home Screen or lock the phone. Check that the head-start countdown changes to the next ping, the number of pings remaining decreases, and the countdown turns red after the final ping to show the time left in the game. Pause and resume from the leader menu, and check that the activity disappears when the game ends or you leave. Tap the activity to reopen the app.
+
 ## Configuration
 
 ### Server environment variables
@@ -170,7 +173,7 @@ Create a game on your phone, add one or two bots, assign roles in the lobby, set
 
 ### Leader settings (in the app)
 
-Hunt length, head start, ping interval, out-of-bounds grace period, how long an offline hider is tolerated, whether seekers are warned for leaving the area, whether hiders can tag themselves, late joining, seeker visibility between pings, teammate speed, chat and media on or off, and awards on or off. The play area (center and radius) is set from a map.
+Use the hours, minutes, and seconds wheels to set the hunt length, head start, ping interval, out-of-bounds grace period, and offline hider conversion time. The rules also control seeker warnings, hider self-tagging, late joining, live seeker locations, teammate speed, chat, media, and awards. Set the play area from the map. The app shows other connected players what changed when the leader updates a rule or the play area.
 
 ### Server limits
 
@@ -192,10 +195,10 @@ npm run test:unit  # rules engine and stats only
 npm run typecheck
 ```
 
-The 26 automated tests cover:
+The automated tests cover:
 - **Rules engine:** head start timing, pings, role-based visibility, tagging, geofence and GPS-noise handling, offline hiders, pause, late pings, and random role assignment
 - **Stats:** distance, speed, GPS glitch filtering, and route simplification
-- **End to end over real WebSockets and HTTP:** a full game from lobby to results, chat channel privacy, media relay (including byte-for-byte integrity and deletion after delivery), kick/leave/leader hand-over, bad input, and restart recovery including tampered and wrong-key snapshots
+- **End to end over real WebSockets and HTTP:** a full game from lobby to results, leader settings notifications, optional live seeker locations for hiders, chat channel privacy, media relay (including byte-for-byte integrity and deletion after delivery), kick/leave/leader hand-over, bad input, and restart recovery including tampered and wrong-key snapshots
 
 The iOS app builds with no errors or warnings, and its models decode real server messages. The SwiftUI screens, background location with the screen locked, camera, and Photos saving have no automated tests, so check those on a real phone.
 
@@ -241,15 +244,14 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 
 - **Free Apple ID builds expire after 7 days** and must be re-signed. A paid Apple Developer account would remove this (and unlock TestFlight and push notifications) but isn't required.
 - **The free Render server sleeps** when idle and can restart at any time. A restart mid-game is recovered from the phones' snapshots, but if every phone is closed at that moment, the game is lost.
-- **No push notifications.** The app relies on its background-location session to stay connected, and uses local notifications. If iOS suspends the app, updates can be delayed until it wakes.
-- **Battery:** continuous GPS tracking is expensive. Start a game with a charged phone.
+- **Live Activities use local updates.** iOS displays the countdown from the last synced deadline, even when the app is suspended. Phase changes, pauses, and early endings update when the app receives game state. Open the app if the activity asks you to sync. A free Personal Team can run this build. Server-driven ActivityKit push updates require the paid Apple Developer Program.
+- **Battery:** continuous location starts when the phone receives the game start and stops when the game ends or you leave. **Use my location** in the play-area editor requests a single fix. Keep the app open in the lobby until the game starts so tracking is ready before you lock the phone. During play, the app uses a 10 m movement filter and sends live position and speed at most once every 5 seconds.
 - **The GIPHY beta key** has a low hourly request limit, which is fine for a small group.
 - Lossless media means large files. Videos have no size limit in the app, but the free server rejects single files over 150 MB.
 
 ## Not built yet
 
 - Animated replay of a finished game (the full-resolution routes are kept, so it can be added)
-- Live Activities and Dynamic Island countdown
 - Players choosing their own role in the lobby
 - Phones backfilling missed chat from each other
 - Push notifications and Apple App Store distribution, which would need a paid Apple Developer account
