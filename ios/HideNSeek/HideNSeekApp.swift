@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct HideNSeekApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var profile = ProfileStore()
     @State private var client = GameClient()
 
@@ -10,6 +11,9 @@ struct HideNSeekApp: App {
             RootView()
                 .environment(profile)
                 .environment(client)
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { client.refreshLiveActivity() }
+                }
                 .onOpenURL { url in
                     // hidenseek://join/ABC123
                     if url.scheme == "hidenseek", url.host == "join", let code = url.pathComponents.dropFirst().first {

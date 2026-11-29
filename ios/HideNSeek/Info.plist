@@ -48,6 +48,8 @@
 	<string>Hide n Seek records sound with videos you share in the game chat.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Hide n Seek can save the photos and videos shared in a game to your Photos library when the game ends.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

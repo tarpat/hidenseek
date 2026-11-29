@@ -42,6 +42,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Pings that show everyone's position to everyone, and server-enforced visibility between pings, so a modified app can't peek at the other team
 - Pause and resume, a manual "ping now", leader role changes, and removing players
 - Late joining (leader setting), and automatic leader hand-over if the leader disconnects
+- A Live Activity shows the head-start and hunt countdown on the Lock Screen and on iPhones with a Dynamic Island.
 
 **Tracking and results**
 - Live speed and distance for yourself, and teammates' speed (leader setting)
@@ -125,10 +126,10 @@ open HideNSeek.xcodeproj
 ```
 
 In Xcode:
-1. Select the **HideNSeek** target and open **Signing & Capabilities**.
-2. Set **Team** to your free Personal Team. If you don't see one, add your Apple ID under **Xcode → Settings → Accounts**.
-3. Plug in your iPhone, enable **Developer Mode** (Settings → Privacy & Security), choose the phone as the destination, and press **Run**.
-4. On the phone, trust your developer certificate under **Settings → General → VPN & Device Management**.
+1. In **Signing & Capabilities**, select the same free **Personal Team** for both **HideNSeek** and **HideNSeekLiveActivity**. If you don't see one, add your Apple Account under **Xcode → Settings → Accounts**.
+2. If Xcode reports an unavailable bundle identifier, give the app a unique identifier and use that same identifier with `.LiveActivity` appended for the extension.
+3. Plug in and unlock your iPhone. Tap **Trust** if prompted. Enable **Developer Mode** in **Settings → Privacy & Security** if Xcode asks for it.
+4. Select the **HideNSeek** scheme and your iPhone as the destination, then press **Run**. If prompted to trust the developer certificate, do so under **Settings → General → VPN & Device Management**.
 
 `xcodegen generate` recreates the Xcode project from `project.yml` and **clears your signing team**, so pick it again after regenerating.
 
@@ -157,6 +158,8 @@ npm run bot -- <GAME CODE> Bot1     # a fake player that walks in circles around
 ```
 
 Create a game on your phone, add one or two bots, assign roles in the lobby, set a play area, and start. Use short rules (a 1-minute head start and 1-minute pings) to see a whole game quickly. To point a bot at Render, set `URL=wss://<your-service>.onrender.com/ws`.
+
+To check the Live Activity, start the game with the app open, then return to the Home Screen or lock the phone. Check that the head-start countdown changes to the hunt countdown, pause and resume from the leader menu, and check that the activity disappears when the game ends or you leave. Tap the activity to reopen the app.
 
 ## Configuration
 
@@ -241,7 +244,7 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 
 - **Free Apple ID builds expire after 7 days** and must be re-signed. A paid Apple Developer account would remove this (and unlock TestFlight and push notifications) but isn't required.
 - **The free Render server sleeps** when idle and can restart at any time. A restart mid-game is recovered from the phones' snapshots, but if every phone is closed at that moment, the game is lost.
-- **No push notifications.** The app relies on its background-location session to stay connected, and uses local notifications. If iOS suspends the app, updates can be delayed until it wakes.
+- **Live Activities use local updates.** iOS displays the countdown from the last synced deadline, even when the app is suspended. Phase changes, pauses, and early endings update when the app receives game state. Open the app if the activity asks you to sync. A free Personal Team can run this build. Server-driven ActivityKit push updates require the paid Apple Developer Program.
 - **Battery:** continuous GPS tracking is expensive. Start a game with a charged phone.
 - **The GIPHY beta key** has a low hourly request limit, which is fine for a small group.
 - Lossless media means large files. Videos have no size limit in the app, but the free server rejects single files over 150 MB.
@@ -249,7 +252,6 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 ## Not built yet
 
 - Animated replay of a finished game (the full-resolution routes are kept, so it can be added)
-- Live Activities and Dynamic Island countdown
 - Players choosing their own role in the lobby
 - Phones backfilling missed chat from each other
 - Push notifications and Apple App Store distribution, which would need a paid Apple Developer account

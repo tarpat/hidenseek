@@ -49,6 +49,7 @@ final class GameClient {
     @ObservationIgnored private var offsetMs = 0.0
     @ObservationIgnored private var timers: [Timer] = []
     @ObservationIgnored private let location = LocationService()
+    @ObservationIgnored private let liveActivity = GameLiveActivity()
     @ObservationIgnored private let track = TrackBuffer()
     @ObservationIgnored private var trackInflight = Date.distantPast
     @ObservationIgnored private var lastTrackLoc: CLLocation?
@@ -97,8 +98,12 @@ final class GameClient {
     // MARK: Session start / resume
 
     func resumeIfNeeded() {
-        guard gameCode == nil, let s = UserDefaults.standard.dictionary(forKey: Self.sessionKey) as? [String: String],
-              let code = s["code"], let tok = s["token"], let server = s["server"] else { return }
+        guard gameCode == nil else { return }
+        guard let s = UserDefaults.standard.dictionary(forKey: Self.sessionKey) as? [String: String],
+              let code = s["code"], let tok = s["token"], let server = s["server"] else {
+            liveActivity.end()
+            return
+        }
         gameCode = code
         token = tok
         serverURL = server
@@ -146,6 +151,7 @@ final class GameClient {
         connecting = false
         stopTimers()
         location.stop()
+        liveActivity.end()
         if let code = gameCode {
             chat.reset()
             track.saveIfNeeded()
@@ -318,11 +324,22 @@ final class GameClient {
     }
 
     private func apply(state s: GameState) {
-        offsetMs = s.serverTime - Date().timeIntervalSince1970 * 1000
+        let now = Date()
+        offsetMs = s.serverTime - now.timeIntervalSince1970 * 1000
         let oldRole = state?.role
         state = s
         if oldRole != nil, oldRole != s.role, s.role == .seeker, oldRole == .hider { /* banner comes from the converted event */ }
-        if s.status == "ended" && !gameOver { onGameOver() }
+        switch s.status {
+        case "active": refreshLiveActivity(now: now)
+        case "ended": onGameOver()
+        default: liveActivity.end()
+        }
+    }
+
+    func refreshLiveActivity(now: Date = .now) {
+        guard let gameCode, let state, state.status == "active", !gameOver else { return }
+        let serverNow = now.timeIntervalSince1970 * 1000 + offsetMs
+        liveActivity.sync(gameCode: gameCode, state: state, serverNow: serverNow, now: now)
     }
 
     // MARK: Events
@@ -501,6 +518,7 @@ final class GameClient {
     private func onGameOver() {
         guard !gameOver else { return }
         gameOver = true
+        liveActivity.end()
         if let code = gameCode { SnapshotStore.delete(code: code) }
         track.saveIfNeeded()
         // Flush the rest of the route so the results map is complete, then tell the server we're done.

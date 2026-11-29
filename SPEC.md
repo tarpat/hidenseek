@@ -125,7 +125,7 @@ Per-player stats: total distance (split into hider and seeker distance for conve
 | Notifications | Local notifications and haptics for pings, tags, out-of-bounds, chat | Built |
 | Replay scrubber | Animated playback of a finished game | Not built (routes are kept at full resolution so it can be added) |
 | Players pick their own role | Optional lobby mode | Not built |
-| Live Activities | Countdown on the lock screen and Dynamic Island | Not built |
+| Live Activities | Head-start and hunt countdown on the Lock Screen and Dynamic Island | Implemented with on-device ActivityKit updates |
 | Chat backfill | Phones syncing missed messages from each other | Not built (decided against) |
 | Push (APNs), TestFlight, App Store | Need a paid Apple account | Out of scope |
 
@@ -477,7 +477,6 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 
 **Possible future work**
 - Animated replay of a finished game.
-- Live Activities and the Dynamic Island countdown.
 - Letting players choose their own role in the lobby.
 - Polygon play areas, spectators, and power-ups.
 - Push notifications and TestFlight, if a paid Apple account is ever bought.
