@@ -42,7 +42,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Pings that show everyone's position to everyone, and server-enforced visibility between pings, so a modified app can't peek at the other team
 - Pause and resume, a manual "ping now", leader role changes, and removing players
 - Late joining (leader setting), and automatic leader hand-over if the leader disconnects
-- A Live Activity shows the head-start and hunt countdown on the Lock Screen and on iPhones with a Dynamic Island.
+- A Live Activity counts down the head start, the next scheduled ping, and the time left after the last ping. The Lock Screen and expanded Dynamic Island show how many scheduled pings remain.
 
 **Tracking and results**
 - Live speed and distance for yourself, and teammates' speed (leader setting)
@@ -159,7 +159,7 @@ npm run bot -- <GAME CODE> Bot1     # a fake player that walks in circles around
 
 Create a game on your phone, add one or two bots, assign roles in the lobby, set a play area, and start. Use short rules (a 1-minute head start and 1-minute pings) to see a whole game quickly. To point a bot at Render, set `URL=wss://<your-service>.onrender.com/ws`.
 
-To check the Live Activity, start the game with the app open, then return to the Home Screen or lock the phone. Check that the head-start countdown changes to the hunt countdown, pause and resume from the leader menu, and check that the activity disappears when the game ends or you leave. Tap the activity to reopen the app.
+To check the Live Activity, start the game with the app open, then return to the Home Screen or lock the phone. Check that the head-start countdown changes to the next ping, the number of pings remaining decreases, and the countdown turns red after the final ping to show the time left in the game. Pause and resume from the leader menu, and check that the activity disappears when the game ends or you leave. Tap the activity to reopen the app.
 
 ## Configuration
 

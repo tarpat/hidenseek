@@ -70,7 +70,8 @@ private struct GameActivityView {
         if context.isStale { return "Sync game" }
         switch context.state.phase {
         case .headStart: return "Head start"
-        case .hunt: return "Hunt"
+        case .nextPing: return "Next ping"
+        case .hunt: return "Game ends"
         case .paused: return "Game paused"
         }
     }
@@ -79,6 +80,7 @@ private struct GameActivityView {
         if context.isStale { return "arrow.clockwise" }
         switch context.state.phase {
         case .headStart: return "hourglass"
+        case .nextPing: return "dot.radiowaves.left.and.right"
         case .hunt: return "location.circle.fill"
         case .paused: return "pause.fill"
         }
@@ -103,14 +105,19 @@ private struct GameActivityView {
             Text(timerInterval: countdown, countsDown: true)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
+                .foregroundStyle(context.state.phase == .hunt ? Color.red : Color.primary)
         }
     }
 
     var detail: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 4) {
             if context.isStale {
                 Text("Open Hide n Seek to refresh")
             } else {
+                if let remaining = context.state.pingsRemaining {
+                    Text("\(remaining) \(remaining == 1 ? "ping" : "pings") remaining")
+                        .foregroundStyle(.primary)
+                }
                 Text("\(context.state.role) · \(context.state.hidersLeft) \(context.state.hidersLeft == 1 ? "hider" : "hiders") left")
             }
         }

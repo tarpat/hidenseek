@@ -18,12 +18,34 @@ final class GameLiveActivity {
 
     func sync(gameCode: String, state: GameState, serverNow: Double, now: Date) {
         let timing = state.timing
-        let hiding = serverNow < timing.huntStartsAt
-        let phase: GameActivityAttributes.ContentState.Phase = state.paused ? .paused : (hiding ? .headStart : .hunt)
-        let start = now.addingTimeInterval(((hiding ? timing.startsAt : timing.huntStartsAt) - serverNow) / 1000)
-        let end = now.addingTimeInterval(((hiding ? timing.huntStartsAt : timing.endsAt) - serverNow) / 1000)
-        let countdown = phase != .paused && start < end ? start...end : nil
-        enqueue(.show(gameCode, .init(phase: phase, role: state.role.label, hidersLeft: state.hidersLeft, countdown: countdown)))
+        let phase: GameActivityAttributes.ContentState.Phase
+        let deadline: Double?
+        var pingsRemaining: Int?
+        if state.paused {
+            phase = .paused
+            deadline = nil
+        } else if serverNow < timing.huntStartsAt {
+            phase = .headStart
+            deadline = timing.huntStartsAt
+        } else if timing.nextPingAt < timing.endsAt {
+            phase = .nextPing
+            deadline = timing.nextPingAt
+            let interval = state.settings.pingIntervalMs
+            let scheduled = ceil((timing.endsAt - timing.nextPingAt) / interval)
+            // A delayed server tick collapses overdue scheduled pings into one.
+            let skipped = floor(max(0, state.serverTime - timing.nextPingAt) / interval)
+            pingsRemaining = Int(max(1, scheduled - skipped))
+        } else {
+            phase = .hunt
+            deadline = timing.endsAt
+        }
+
+        let start = now.addingTimeInterval((timing.startsAt - serverNow) / 1000)
+        let countdown = deadline.map { now.addingTimeInterval(($0 - serverNow) / 1000) }.flatMap { end in
+            start < end ? start...end : nil
+        }
+        enqueue(.show(gameCode, .init(phase: phase, role: state.role.label, hidersLeft: state.hidersLeft,
+                                      pingsRemaining: pingsRemaining, countdown: countdown)))
     }
 
     func end() {
@@ -63,6 +85,7 @@ final class GameLiveActivity {
         if let existing {
             let previous = existing.content.state
             if previous.phase == state.phase, previous.role == state.role, previous.hidersLeft == state.hidersLeft,
+               previous.pingsRemaining == state.pingsRemaining,
                deadlinesMatch(previous.countdown, state.countdown) { return }
             await existing.update(content)
             return

@@ -6,12 +6,13 @@ struct GameActivityAttributes: ActivityAttributes {
 
     struct ContentState: Codable, Hashable {
         enum Phase: String, Codable {
-            case headStart, hunt, paused
+            case headStart, nextPing, hunt, paused
         }
 
         let phase: Phase
         let role: String
         let hidersLeft: Int
+        let pingsRemaining: Int?
         let countdown: ClosedRange<Date>?
     }
 }
