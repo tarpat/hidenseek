@@ -245,7 +245,7 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 - **Free Apple ID builds expire after 7 days** and must be re-signed. A paid Apple Developer account would remove this (and unlock TestFlight and push notifications) but isn't required.
 - **The free Render server sleeps** when idle and can restart at any time. A restart mid-game is recovered from the phones' snapshots, but if every phone is closed at that moment, the game is lost.
 - **Live Activities use local updates.** iOS displays the countdown from the last synced deadline, even when the app is suspended. Phase changes, pauses, and early endings update when the app receives game state. Open the app if the activity asks you to sync. A free Personal Team can run this build. Server-driven ActivityKit push updates require the paid Apple Developer Program.
-- **Battery:** continuous GPS tracking is expensive. Start a game with a charged phone.
+- **Battery:** the app uses background location with a 10 m movement filter and sends live position and speed at most once every 5 seconds. Continuous GPS tracking still uses battery.
 - **The GIPHY beta key** has a low hourly request limit, which is fine for a small group.
 - Lossless media means large files. Videos have no size limit in the app, but the free server rejects single files over 150 MB.
 

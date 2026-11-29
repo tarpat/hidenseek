@@ -11,7 +11,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 5
+        manager.distanceFilter = 10
         manager.activityType = .fitness
         manager.pausesLocationUpdatesAutomatically = false
     }

@@ -66,7 +66,7 @@ A circle: center and radius (10 m to 50 km on the server; the app's slider offer
 
 ### 1.5 Offline hiders
 
-A hider who sends no location for 2 minutes (airplane mode, killed app, no location permission) is converted to a seeker. This closes the loophole of going dark to avoid pings. The setting is configurable and 0 turns it off. The app re-sends its last fix at least every 15 seconds so a hider standing still in a hiding spot isn't mistaken for offline. After a server restart or a pause, these timers are reset so nobody is converted because of downtime.
+A hider who sends no location for 2 minutes (airplane mode, killed app, no location permission) is converted to a seeker. This closes the loophole of going dark to avoid pings. The setting is configurable and 0 turns it off. While the app is running, it checks every 5 seconds and resends its last fix once 15 seconds have elapsed without a report. After a server restart or a pause, these timers are reset so nobody is converted because of downtime.
 
 ### 1.6 Leader settings
 
@@ -202,7 +202,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | `create`, `join {code}` | Start or join a game. Carry `name`, `color`, and a small base64 `avatar` |
 | `rejoin {code, token}` | Resume as the same player |
 | `restore {code, token, version, blob}` | Hand the server an encrypted snapshot after a restart |
-| `location {lat, lng, acc, speed}` | Live position, about every 3 s while moving and at least every 15 s otherwise |
+| `location {lat, lng, acc, speed}` | Live position and speed, at most once every 5 s, with cached fixes resent after about 15–20 s while idle |
 | `track_batch {from, points}` | Route history starting at point index `from`. The server replies `track_ack {epoch, count}` |
 | `track_done` | The phone has uploaded its full route after the game ended |
 | `set_role`, `assign_random`, `update_settings`, `set_geofence` | Leader only |
@@ -321,7 +321,7 @@ The root view picks the screen from the game state: Home (no game), a connecting
 ### 5.3 Location and background operation
 
 - The app asks for When In Use, then Always, and runs a background location session (`UIBackgroundModes: location`, with the blue status indicator). That session keeps the app alive with the screen locked, so the WebSocket stays open without push notifications.
-- Location uses best accuracy and a 5 m distance filter. CoreLocation sends nothing while you stand still, so a timer re-sends the last fix at least every 15 seconds and records a stationary track point every 5 seconds.
+- Location uses best accuracy and a 10 m distance filter. The app waits at least 5 seconds between live reports. When fixes are sparse, a timer resends the last fix and records a stationary track point every 5 seconds during the game.
 - If location permission is denied, the HUD warns that the player will be removed as a hider.
 
 ### 5.4 Connection handling

@@ -439,13 +439,13 @@ final class GameClient {
         myLocation = loc
         mySpeed = max(0, loc.speed)
         recordTrack(loc)
-        guard gameCode != nil, Date().timeIntervalSince(lastSent) >= 3 else { return }
         sendLocation(loc)
     }
 
     private func sendLocation(_ loc: CLLocation) {
-        guard gameCode != nil else { return }
-        lastSent = Date()
+        let now = Date()
+        guard gameCode != nil, now.timeIntervalSince(lastSent) >= 5 else { return }
+        lastSent = now
         send(["type": "location", "lat": loc.coordinate.latitude, "lng": loc.coordinate.longitude,
               "acc": max(0, loc.horizontalAccuracy), "speed": max(0, loc.speed)])
     }
