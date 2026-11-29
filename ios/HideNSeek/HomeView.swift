@@ -10,7 +10,7 @@ struct HomeView: View {
         @Bindable var profile = profile
         NavigationStack {
             Form {
-                Section("You (stored on this phone)") {
+                Section("You") {
                     HStack(spacing: 12) {
                         AvatarView(image: profile.avatar, colorHex: profile.colorHex, initial: profile.displayName, size: 44)
                         TextField("Your name", text: $profile.name).textInputAutocapitalization(.words)
