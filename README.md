@@ -55,13 +55,14 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 **Tracking and results**
 - Live speed and distance for yourself, and teammates' speed (leader setting)
 - Each phone records its full route and saves and uploads new points in batches about every 30 seconds during play. The app resends missing points after reconnecting and uploads remaining points when the game ends.
-- Results screen with every player's route overlaid on a map (the selected player's route is colored by speed), stats (distance, top speed, average moving speed, moving versus still time, time survived, tags), awards, and a speed-over-time chart
+- Results screen with every player's route overlaid on a map (the selected player's route is colored by speed), stats (distance in miles or km, top speed, average moving speed, moving / still / total time, time survived, tags), awards, and a speed-over-time chart
 - Imperial or metric units
 
 **Chat**
 - Three channels: Everyone, Seekers only, and Hiders only, shown as pills with unread counts. A tagged hider can still read the hiders' chat up to when they were tagged, but gets no new messages there and can't post. They join the seekers' chat instead.
 - A messaging-app layout: gradient bubbles for your messages, grouped messages with the sender's photo, time separators, big emoji-only messages, and a rounded composer whose photo and GIF buttons turn into **Send** while you type
-- Text, photos, videos and GIFs (GIFs come from GIPHY)
+- Text, photos, videos and GIFs (GIFs come from GIPHY). GIFs use small versions, download once, and are decoded in the background, so chat scrolls smoothly. The GIF search shows animated previews.
+- While the app runs in the background during a game, each new message posts a notification ("Alex: on my way", or "Alex sent a photo"). With the app open, unread counts show on the chat button and channel pills.
 - Photos and videos are sent **losslessly**, with no resizing or recompression. The only change is that location metadata is stripped without re-encoding, so a photo can't give away a hiding spot.
 - At the end of a game the app offers to save everyone's photos and videos (not GIFs) to your Photos library, or you can turn on automatic saving
 
@@ -72,7 +73,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 
 ## Play areas and the shrinking zone
 
-In **Play area**, the leader picks a shape:
+In **Play area**, the leader picks a shape. If no area is set yet, the map opens on about 1 mile × 1 mile around you. The map is flat (no 3D buildings) to keep it smooth.
 
 - **Circle:** tap the map to place the center and drag the slider to set the radius (50 m to 3 km). Changes apply as you make them.
 - **Rectangle:** tap one corner, then the opposite corner. After that, drag a corner dot to resize it (the opposite corner stays put), or drag the handle in the middle to move the whole rectangle. **Clear** starts over. The rectangle is aligned north-up. Tap **Save area** to apply it.
@@ -262,7 +263,7 @@ The automated tests cover:
 - **Rules engine:** head start timing, pings, role-based visibility, tagging, geofence and GPS-noise handling, offline hiders, pause, late pings, random role assignment, the shrinking zone's schedule (including pause and restore), and every power-up with all three ways of getting charges
 - **Geometry:** polygon area, centroid, inside/outside distance, scaling, and rejecting bad boundaries; out-of-bounds, shrinking and pickups on rectangles and drawn shapes
 - **Stats:** distance, speed, GPS glitch filtering, and route simplification
-- **End to end over real WebSockets and HTTP:** a full game from lobby to results, leader settings notifications, setting rectangle and drawn play areas, power-up announcements (with Pulse locations and Proximity sense answers kept to seekers), optional live seeker locations for hiders, chat channel privacy, media relay (including byte-for-byte integrity and deletion after delivery), kick/leave/leader hand-over, bad input, and restart recovery including tampered and wrong-key snapshots
+- **End to end over real WebSockets and HTTP:** a full game from lobby to results, deleting a game when its last player leaves, a tagged hider keeping the hider chat from before the tag but nothing after, leader settings notifications, setting rectangle and drawn play areas, power-up announcements (with Pulse locations and Proximity sense answers kept to seekers), optional live seeker locations for hiders, chat channel privacy, media relay (including byte-for-byte integrity and deletion after delivery), kick/leave/leader hand-over, bad input, and restart recovery including tampered and wrong-key snapshots
 
 The iOS app builds with no errors or warnings, and its models decode real server messages. The SwiftUI screens, background location with the screen locked, camera, and Photos saving have no automated tests, so check those on a real phone.
 
@@ -336,7 +337,7 @@ hidenseek/
         ├── PowerupsView.swift         Power-ups settings page, in-game power-up sheet, status labels
         ├── RulesView.swift            How-to-play guide on the Home screen
         ├── LocationService.swift     Gameplay tracking and one-time map location
-        ├── Media.swift               Lossless photo/video handling, uploads, Photos saving
+        ├── Media.swift               Lossless photo/video handling, uploads, Photos saving, GIF loading, notifications
         └── ProfileStore / ChatStore / Storage   On-device storage
 ```
 
@@ -346,7 +347,7 @@ hidenseek/
 - Your name, color and photo are stored on your phone. A small 128 px version of your photo is sent to the server when you join and held in memory only until the game is cleaned up.
 - Chat, photos, videos, routes, and past games are stored on the phones. The server never writes them to disk.
 - Power-ups that hide or move a hider (Ghost, Decoy) are applied on the server, so seekers' phones never receive the real position for that ping.
-- The server keeps a game in memory for about 30 minutes after it ends (so everyone can fetch results), then deletes it. Restart snapshots exist only as encrypted blobs on the players' phones.
+- The server deletes a game as soon as its last player leaves. Otherwise it keeps a game in memory for about 30 minutes after it ends (so everyone can fetch results), or 30 minutes after everyone disconnects, then deletes it. Restart snapshots exist only as encrypted blobs on the players' phones.
 - Server logs contain no coordinates, names, or message contents.
 - Photos and videos have GPS metadata removed before sending.
 
@@ -358,6 +359,7 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 - **The free Render server sleeps** when idle and can restart at any time. A restart mid-game is recovered from the phones' snapshots, but if every phone is closed at that moment, the game is lost.
 - **Live Activities use local updates.** iOS displays the countdown from the last synced deadline, even when the app is suspended. Phase changes, pauses, and early endings update when the app receives game state. Open the app if the activity asks you to sync. A free Personal Team can run this build. Server-driven ActivityKit push updates require the paid Apple Developer Program.
 - **Location and battery.** Continuous tracking starts when the phone receives active game state and stops when the game ends or you leave. Keep the app open until the game starts so tracking is ready before you lock the phone. The play-area editor's **Use my location** button requests a single fix. During play, the app uses a 10 m movement filter and sends live position and speed at most once every 5 seconds. If no new fix arrives, the running app resends its last fix after about 15–20 seconds.
+- **No push notifications.** Chat and game notifications only appear while the app is running in the background, which it does during a game. A suspended app (often in the lobby) gets nothing until it's opened.
 - **The GIPHY beta key** has a low hourly request limit, which is fine for a small group.
 - **Drawn play areas** are scaled toward their area centroid when the zone shrinks. For an unusual shape like a crescent, the centroid can sit outside the shape, so the shrunken copy can drift partly outside the original outline. Rectangles and ordinary shapes aren't affected.
 - **The iOS CI build** uses the newest Xcode on GitHub's runners (Xcode 26.6 as of December 2026). The Live Activity's iOS 27-only check for a narrow Dynamic Island is compiled only with Xcode 27 or later, so CI builds the app without that one refinement. Builds from your own Xcode 27 include it.

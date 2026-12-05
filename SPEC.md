@@ -131,7 +131,7 @@ Samples are cleaned before any stat is computed:
 - Ignore movement under 3 m between samples, so GPS jitter while standing still doesn't add distance.
 - Speed uses CoreLocation's speed when valid, otherwise distance over time, smoothed with a 3-point average. "Moving" means above 0.5 m/s. Gaps longer than 30 s count as "no data", not "still".
 
-Per-player stats: total distance (split into hider and seeker distance for converted players), top speed, average moving speed, moving versus still time, time survived (hiders), tags made, and a downsampled speed-over-time series. Awards: Fastest, Marathoner (farthest), Statue (least movement among hiders), Last one standing, Top tagger.
+Per-player stats: total distance (split into hider and seeker distance for converted players), top speed, average moving speed, moving, still and total time (total is moving plus still, so gaps with no data aren't counted), time survived (hiders), tags made, and a downsampled speed-over-time series. Awards: Fastest, Marathoner (farthest), Statue (least movement among hiders), Last one standing, Top tagger.
 
 ### 1.8 Power-ups
 
@@ -180,7 +180,7 @@ Optional and off by default. The leader turns them on and chooses which are allo
 | Settings page | Units (mph/km/h), auto-save media, profile, server address | Built |
 | Code quality | ESLint + Prettier (server), SwiftLint + swift-format (app), GitHub Actions CI, deploys only after CI passes | Built |
 | Past games | Saved on-device, deletable | Built |
-| Notifications | Local notifications and haptics for pings, tags, out-of-bounds, chat | Built |
+| Notifications | Local notifications and haptics for pings, tags, out-of-bounds, zone shrinks, power-ups, chat (while the app runs in the background) | Built |
 | Replay scrubber | Animated playback of a finished game | Not built (routes are kept at full resolution so it can be added) |
 | Players pick their own role | Optional lobby mode | Not built |
 | Live Activities | Head-start and hunt countdown on the Lock Screen and Dynamic Island | Implemented with on-device ActivityKit updates |
@@ -294,7 +294,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | `GET /health` | Health check, also used by the app to wake the free server |
 | `POST /media` | Upload a photo or video to the relay. Returns `mediaId`. Authenticated with `x-code` and `x-token` headers |
 | `GET /media/:id` | Download media. Only a recipient who still needs it may fetch it |
-| `GET /gifs?q=` | GIPHY search proxy so the API key stays on the server |
+| `GET /gifs?q=` | GIPHY search proxy so the API key stays on the server. Returns small renditions: `url` is `fixed_width_downsampled` (about 200 px wide, fewer frames) for messages, and `preview` is the smaller animated `fixed_width_small` for the picker |
 
 ### 4.4 Visibility enforcement (anti-cheat)
 
@@ -365,7 +365,7 @@ If every phone is closed during the restart, nothing can restore the game. For a
 | `LocationService.swift` | CoreLocation with background updates |
 | `Models.swift` | Codable types matching the server's JSON, plus formatting |
 | `HomeView`, `LobbyView`, `GameView`, `ChatView`, `ResultsView` | Screens |
-| `PlayAreaView` | Play-area editor: circle, rectangle (draggable corners and move handle), or drawn boundary (tap each corner) |
+| `PlayAreaView` | Play-area editor: circle, rectangle (draggable corners and move handle), or drawn boundary (tap each corner). Flat map (no 3D terrain or buildings) with points of interest and your location. It renders once from the settings passed in, not on every state update |
 | `PowerupsView` | Power-ups settings page, the in-game power-up sheet, and status labels |
 | `RulesView` | How-to-play guide |
 | `Media.swift` | Lossless photo and video preparation, uploads and downloads, Photos saving, camera, GIF display, notifications |
@@ -382,7 +382,8 @@ The root view picks the screen from the game state: Home (no game), a connecting
 - **Game:** full-screen map with the play area (and the next zone, dashed), live teammates, last-ping positions of everyone else, out-of-bounds markers, power-up spots, a HUD (role, countdown, next ping, next shrink, hiders left, your speed and distance), labels for active power-up effects, Tag or "I'm out", a ⚡ power-up button with your charge count, chat, roster, and a leader menu.
 - **Chat:** messaging-app layout: channel pills with unread badges, gradient bubbles for your messages and grey for others, consecutive messages grouped with the sender's avatar on the last one, time separators after 10-minute gaps, large emoji-only messages, and a rounded composer (camera, photo library and GIF buttons that turn into **Send** while typing).
 - **Confirmation dialogs** are attached to the button that opens them, because iOS 26+ shows them as popovers pointing at that view.
-- **Results:** winner, media-save prompt, awards, and three tabs (routes map, stats, speed chart).
+- **Play area:** opens on the current area. With no area set, it opens on about 1 mile × 1 mile around the leader, using the last known location and then a fresh fix.
+- **Results:** winner, media-save prompt, awards, and three tabs (routes map, stats, speed chart). Distances show in miles, or km with metric units. Time shows moving / still / total.
 
 ### 5.3 Location and background operation
 
@@ -421,7 +422,8 @@ The app saves and uploads new route points about every 30 seconds during play. I
 - **In-app camera:** uses iOS's high-quality setting. A photo taken in-app is encoded once at maximum JPEG quality.
 - **Receiving:** photos download automatically, videos on tap. The phone acknowledges only after saving the file, and shows "no longer available" if the relay timed out.
 - **Thumbnails** are generated without decoding full-size files.
-- **GIFs** are GIPHY URLs shown with a small animated-GIF view. Nothing is stored on the server.
+- **GIFs** are GIPHY URLs. Nothing is stored on the server. The app downloads each GIF once (shared requests and a 100 MB disk cache), decodes it off the main thread at display size with at most 60 frames, keeps decoded GIFs in a 48 MB memory cache, and only animates GIFs that are on screen. The picker shows animated previews, and falls back to the GIF itself when an older server sends a still preview.
+- **Notifications:** while the app runs in the background (as it does during a game), every chat message posts a local notification: the text, or "sent a GIF / photo / video". With the app open, chat shows only unread badges. Without push notifications, a suspended app (for example, in the lobby) gets nothing until it wakes.
 - **Save to Photos** uses add-only permission, creates an album named "Hide n Seek – date", skips GIFs, and never saves the same item twice. The end screen asks, and a setting can auto-save.
 
 ### 5.7 Permissions
@@ -480,7 +482,7 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - Rules engine (32): validation to start, the 35-minute timeline and ping times, pings carrying everyone, visibility between and at pings, a tagged hider's view, tagging rules and win condition, out-of-bounds with GPS noise and grace, seekers never converted, offline hiders, late pings after a restart, settings changes mid-game, random roles, referee view, nothing mutable after the end; the shrinking zone (schedule, minimum, pause, collapse of missed steps, snapshot round trip, clamping); and every power-up, role and charge gating, cooldown, all three charge modes, and snapshot round trips.
 - Geometry and drawn areas (6): polygon area, centroid, signed distance, scaling, validation (too few points, too small, self-crossing); out-of-bounds, shrinking and pickups on rectangles and drawn shapes.
 - Stats (7): distance and speed, glitch and accuracy filtering, jitter, hider/seeker distance split, route simplification, downsampling.
-- End to end over real WebSockets and HTTP (7): the full game flow, deleting a game when its last player leaves, lobby behavior, leader settings notifications and optional live seeker visibility, restart recovery, power-up announcements (Pulse pings and Sense answers kept to seekers), and setting rectangle and drawn play areas.
+- End to end over real WebSockets and HTTP (7): the full game flow (including a tagged hider keeping hider chat and media sent before the tag, getting nothing new, and joining seeker chat), deleting a game when its last player leaves, lobby behavior, leader settings notifications and optional live seeker visibility, restart recovery, power-up announcements (Pulse pings and Sense answers kept to seekers), and setting rectangle and drawn play areas.
 
 **Lint, format and CI.** The server uses ESLint (typescript-eslint recommended) and Prettier. The app uses SwiftLint and swift-format, configured to the code's existing style. GitHub Actions runs two workflows on pull requests and pushes to `main`, each only when its folder changes:
 - `Server`: typecheck, ESLint, Prettier check, tests and a production build on Node 22.
