@@ -3,7 +3,7 @@ import ImageIO
 import PhotosUI
 import SwiftUI
 
-/// Group chat in the style of a modern messaging app: channel pills, grouped gradient bubbles
+/// Group chat in the style of a modern messaging app: channel pills, grouped blue bubbles
 /// for your messages, avatars beside others' messages, time separators and a pill composer.
 struct ChatView: View {
     @Environment(GameClient.self) private var client
@@ -139,7 +139,7 @@ struct ChatView: View {
             Image(systemName: icon(channel))
                 .font(.system(size: 30)).foregroundStyle(.white)
                 .frame(width: 72, height: 72)
-                .background(ChatStyle.gradient, in: Circle())
+                .background(ChatStyle.accent, in: Circle())
             Text(title(channel)).font(.title3.bold())
             Text(channel == "all" ? "Messages here go to every player." : "Only \(title(channel).lowercased()) can see these messages.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -167,7 +167,7 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: "camera.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 34, height: 34)
-                            .background(ChatStyle.gradient, in: Circle())
+                            .background(ChatStyle.accent, in: Circle())
                     }
                     .accessibilityLabel("Camera")
                 }
@@ -219,11 +219,8 @@ struct ChatView: View {
 }
 
 enum ChatStyle {
-    static let accent = Color(red: 0.36, green: 0.33, blue: 0.97)
-    /// Your own bubbles and the chat's accent buttons.
-    static let gradient = LinearGradient(
-        colors: [Color(red: 0.55, green: 0.24, blue: 0.93), Color(red: 0.24, green: 0.43, blue: 0.98)],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// Your own bubbles, the chat's accent buttons and the Send button: one plain blue, no gradient.
+    static let accent = Color.blue
     static let big: CGFloat = 20
     static let small: CGFloat = 5
 }
@@ -294,7 +291,7 @@ struct MessageRow: View {
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .foregroundStyle(m.mine ? .white : .primary)
                     .background {
-                        if m.mine { shape.fill(ChatStyle.gradient) } else { shape.fill(Color(.secondarySystemFill)) }
+                        if m.mine { shape.fill(ChatStyle.accent) } else { shape.fill(Color(.secondarySystemFill)) }
                     }
             }
         }
