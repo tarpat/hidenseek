@@ -298,15 +298,26 @@ export class Registry {
     return room;
   }
 
+  /** Delete a game and everything it holds (media, queued chat, routes). */
+  remove(code: string): void {
+    const r = this.rooms.get(code);
+    if (!r) return;
+    r.wipe();
+    this.rooms.delete(code);
+  }
+
+  /**
+   * Runs every minute. Deletes a game that has no players left, one nobody has been connected to
+   * for `maxIdleMs` (long enough to ride out dropped connections and server restarts), and an
+   * ended game `maxIdleMs` after it ended (time for everyone to fetch results).
+   */
   sweep(maxIdleMs = 30 * 60_000): void {
     const t = this.now();
     for (const [code, r] of this.rooms) {
+      const empty = r.members.size === 0;
       const ended = r.engine.status === 'ended' && t - r.engine.endedAt > maxIdleMs;
       const idle = r.connectedIds().length === 0 && t - r.lastActivity > maxIdleMs;
-      if (ended || idle) {
-        r.wipe();
-        this.rooms.delete(code);
-      }
+      if (empty || ended || idle) this.remove(code);
     }
   }
 }

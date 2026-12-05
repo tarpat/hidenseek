@@ -149,7 +149,7 @@ Players get charges in one of three ways, chosen by the leader:
 Key ideas:
 
 - **The server is the referee.** Clients send their location and commands. The server validates everything, advances the game clock, and sends each player only the view they're allowed to see.
-- **There is no database.** Each active game lives in memory and is deleted shortly after it ends.
+- **There is no database.** Each active game lives in memory. It's deleted as soon as its last player leaves, about 30 minutes after it ends, or after 30 minutes with nobody connected.
 - **The phones are the backup.** Whenever the game state changes, the server sends every phone an AES-GCM encrypted snapshot that only the server can read. If the server restarts, the phones reconnect and hand the newest snapshot back (the leader's wins), and the game resumes. Each phone also keeps its own full route and re-uploads it after a restart.
 - **The rules engine is pure.** `server/src/engine.ts` has no sockets or timers, so it's tested with a fake clock.
 

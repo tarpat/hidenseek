@@ -214,7 +214,7 @@ Optional and off by default. The leader turns them on and chooses which are allo
 ### Core design ideas
 
 1. **The server is the referee.** Phones send locations and commands. The server validates them, runs the clock, and sends each player only the view they're allowed to see. Clients never decide pings, geofence violations, or timer expiry.
-2. **No database.** Each active game is an object in memory. It is deleted about 30 minutes after it ends (or after 30 minutes with nobody connected).
+2. **No database.** Each active game is an object in memory. It is deleted as soon as its last player leaves, about 30 minutes after it ends, or after 30 minutes with nobody connected.
 3. **The phones are the backup.** Whenever the game changes meaningfully, the server sends every phone an encrypted snapshot only the server can read. After a restart, phones hand it back and the game resumes (section 4.7).
 4. **Chat and media live on the phones.** The server is a short-lived relay that forgets a message once everyone has it.
 5. **A pure rules engine.** `engine.ts` has no sockets or timers. Time and randomness are injected, so the rules are tested with a fake clock.
@@ -467,7 +467,7 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - **Profile** (name, color, photo) is stored on the phone. A small 128 px version of the photo, plus name and color, goes to the server on joining and lives in memory only until cleanup.
 - **Chat, media, routes and past games** are stored on the phones. The server never writes them to disk.
 - **Restart snapshots** exist only as encrypted blobs on the phones. The server keeps no database.
-- **Cleanup:** an ended game is kept about 30 minutes so everyone can fetch results, then deleted. Idle games are deleted after 30 minutes with nobody connected.
+- **Cleanup:** an ended game is kept about 30 minutes so everyone can fetch results, then deleted. A game is deleted immediately when its last player leaves. Games nobody is connected to are deleted after 30 minutes, which leaves time to reconnect after a dropped signal or a server restart.
 - **Photos and videos** have GPS metadata removed so they can't reveal a hiding spot. Routes are revealed to everyone only after the game ends.
 - Server logs contain no coordinates, names or message contents.
 - Safety: obey traffic laws, stay off roads and private property. A "Leave game" control is always available. If any players are minors, their guardians should know about the location sharing.
@@ -476,11 +476,11 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 
 ## 8. Testing and verification
 
-**Automated (51 tests, `npm test`)**
+**Automated (52 tests, `npm test`)**
 - Rules engine (32): validation to start, the 35-minute timeline and ping times, pings carrying everyone, visibility between and at pings, a tagged hider's view, tagging rules and win condition, out-of-bounds with GPS noise and grace, seekers never converted, offline hiders, late pings after a restart, settings changes mid-game, random roles, referee view, nothing mutable after the end; the shrinking zone (schedule, minimum, pause, collapse of missed steps, snapshot round trip, clamping); and every power-up, role and charge gating, cooldown, all three charge modes, and snapshot round trips.
 - Geometry and drawn areas (6): polygon area, centroid, signed distance, scaling, validation (too few points, too small, self-crossing); out-of-bounds, shrinking and pickups on rectangles and drawn shapes.
 - Stats (7): distance and speed, glitch and accuracy filtering, jitter, hider/seeker distance split, route simplification, downsampling.
-- End to end over real WebSockets and HTTP (6): the full game flow, lobby behavior, leader settings notifications and optional live seeker visibility, restart recovery, power-up announcements (Pulse pings and Sense answers kept to seekers), and setting rectangle and drawn play areas.
+- End to end over real WebSockets and HTTP (7): the full game flow, deleting a game when its last player leaves, lobby behavior, leader settings notifications and optional live seeker visibility, restart recovery, power-up announcements (Pulse pings and Sense answers kept to seekers), and setting rectangle and drawn play areas.
 
 **Lint, format and CI.** The server uses ESLint (typescript-eslint recommended) and Prettier. The app uses SwiftLint and swift-format, configured to the code's existing style. GitHub Actions runs two workflows on pull requests and pushes to `main`, each only when its folder changes:
 - `Server`: typecheck, ESLint, Prettier check, tests and a production build on Node 22.

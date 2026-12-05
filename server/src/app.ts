@@ -144,6 +144,11 @@ export function createApp(opts: AppOptions = {}) {
       if (reason) sendTo(m.socket, { type: 'error', message: reason, fatal: true });
       m.socket.close(4001, reason ?? 'left');
     }
+    if (room.members.size === 0) {
+      // The last player left: nobody can rejoin a game with no members, so delete it now.
+      registry.remove(room.code);
+      return;
+    }
     if (wasLeader) promoteLeader(room);
     emit(room, events);
     room.stateDirty = true;

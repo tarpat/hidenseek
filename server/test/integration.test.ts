@@ -531,3 +531,33 @@ test('play area: leader can set a rectangle or drawn boundary; bad shapes are re
     await app.close();
   }
 });
+
+test('cleanup: a game is deleted as soon as its last player leaves', async () => {
+  const app = createApp(fast);
+  const port = await app.listen(0);
+  const games = async () => ((await (await fetch(`http://localhost:${port}/health`)).json()) as { games: number }).games;
+  try {
+    const leader = await Client.connect(port);
+    leader.send({ type: 'create', name: 'Leader' });
+    await until(() => leader.code && leader.state);
+    const other = await Client.connect(port);
+    other.send({ type: 'join', code: leader.code, name: 'Other' });
+    await until(() => other.state);
+    assert.equal(await games(), 1);
+
+    leader.send({ type: 'leave' });
+    await until(() => other.state.roster.some((p: any) => p.id === other.id && p.isLeader), 2000, 'leader hand-over');
+    assert.equal(await games(), 1, 'a game with a player left is kept');
+
+    other.send({ type: 'leave' });
+    const deadline = Date.now() + 2000;
+    while ((await games()) !== 0) {
+      if (Date.now() > deadline) throw new Error('game was not deleted');
+      await sleep(20);
+    }
+    const again = await Client.connect(port);
+    await again.expectError(() => again.send({ type: 'join', code: leader.code, name: 'Late' }), /./);
+  } finally {
+    await app.close();
+  }
+});
