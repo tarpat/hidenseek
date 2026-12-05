@@ -402,6 +402,7 @@ final class GameClient {
             if enteringGame { lastTrackCheckpoint = now }
             // The server never shows a referee's position, so referees don't run GPS. Roles can change mid-game.
             if s.role == .referee { stopGameLocation() } else { startGameLocation() }
+            updateLocationAccuracy()
             refreshLiveActivity(now: now)
         case "ended": onGameOver()
         default:
@@ -629,7 +630,9 @@ final class GameClient {
         // Keepalive: CoreLocation sends nothing while you stand still, so re-send the last fix.
         locationTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.state?.status == "active", !self.gameOver, let loc = self.myLocation else { return }
+                guard let self, self.state?.status == "active", !self.gameOver else { return }
+                self.updateLocationAccuracy()
+                guard let loc = self.myLocation else { return }
                 if Date().timeIntervalSince(self.lastSent) >= 15 { self.sendLocation(loc) }
                 // While standing still, still record a track point so "still time" is measured.
                 if Date().timeIntervalSince(self.lastTrackAt) >= 5 {
@@ -638,6 +641,14 @@ final class GameClient {
                 }
             }
         }
+    }
+
+    /// Coarse GPS while nothing needs a precise position: the game is paused, or a seeker is waiting out the
+    /// head start. Seekers switch back 30 s before the hunt so the first ping has a precise position.
+    private func updateLocationAccuracy() {
+        guard let s = state else { return }
+        let waiting = myRole == .seeker && serverNow < s.timing.huntStartsAt - 30_000
+        location.setAccuracy(s.paused || waiting ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters)
     }
 
     private func stopGameLocation() {

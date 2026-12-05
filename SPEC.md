@@ -391,7 +391,7 @@ The root view picks the screen from the game state: Home (no game), a connecting
 
 - The app asks for When In Use, then Always. The play-area editor requests a single fix when the leader taps **Use my location**. The continuous background session (`UIBackgroundModes: location`) starts when the app receives active game state and stops when the game ends or the player leaves. Referees don't run it, since the server never shows a referee's position; it stops or starts if the leader changes a player's role to or from referee mid-game.
 - An iPhone suspended in the lobby may miss the start event while locked. On return to the foreground, the app rejoins to fetch current state and starts tracking if the game is active.
-- Location uses best accuracy and a 10 m distance filter. The app waits at least 5 seconds between live reports. When fixes are sparse, a timer resends the last fix and records a stationary track point every 5 seconds during the game.
+- Location uses 10 m accuracy (`kCLLocationAccuracyNearestTenMeters`; route stats drop fixes worse than 25 m anyway) and a 10 m distance filter. It drops to 100 m accuracy while the game is paused and for seekers during the head start, switching back about 30 seconds before the hunt so the first ping has a precise seeker position. The app waits at least 5 seconds between live reports. When fixes are sparse, a timer resends the last fix and records a stationary track point every 5 seconds during the game.
 - If location permission is denied, the HUD warns that the player will be removed as a hider.
 
 ### 5.4 Connection handling

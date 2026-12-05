@@ -12,7 +12,7 @@ final class LocationService: NSObject, @preconcurrency CLLocationManagerDelegate
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         manager.distanceFilter = 10
         manager.activityType = .fitness
         manager.pausesLocationUpdatesAutomatically = false
@@ -35,6 +35,12 @@ final class LocationService: NSObject, @preconcurrency CLLocationManagerDelegate
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
+    }
+
+    /// Changes GPS accuracy only when it differs, since every change makes CoreLocation reconfigure.
+    func setAccuracy(_ accuracy: CLLocationAccuracy) {
+        guard manager.desiredAccuracy != accuracy else { return }
+        manager.desiredAccuracy = accuracy
     }
 
     func stop() {
