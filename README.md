@@ -48,6 +48,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Optional shrinking zone (off by default) with an adjustable schedule. Everyone sees the next zone and a countdown in advance.
 - Optional power-ups (off by default), set up on their own **Game rules → Power-ups** page: 7 abilities, 3 ways to earn charges, and every use announced to everyone. See [Power-ups](#power-ups).
 - Server-enforced visibility based on player roles and the leader's settings between pings
+- On the map, each player appears as their profile photo (or initial on their color) ringed in their role's color. Positions from the last ping are smaller and faded.
 - Pause and resume, a manual "ping now", leader role changes, and removing players
 - Late joining (leader setting), and automatic leader hand-over if the leader disconnects
 - A Live Activity counts down the head start, the next scheduled ping, and the time left after the last ping. The Lock Screen and expanded Dynamic Island show your role and how many hiders are left. During the countdown to the next ping, they also show how many scheduled pings remain. On iOS 27 and later, the compact Dynamic Island can show just the phase icon when space is limited.
@@ -61,7 +62,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 
 **Chat**
 - Three channels: Everyone, Seekers only, and Hiders only, shown as pills with unread counts. A tagged hider can still read the hiders' chat up to when they were tagged, but gets no new messages there and can't post. They join the seekers' chat instead.
-- A messaging-app layout: gradient bubbles for your messages, grouped messages with the sender's photo, time separators, big emoji-only messages, and a rounded composer whose photo and GIF buttons turn into **Send** while you type
+- A messaging-app layout: blue bubbles for your messages, grouped messages with the sender's photo, time separators, big emoji-only messages, and a rounded composer whose photo and GIF buttons turn into **Send** while you type
 - Text, photos, videos and GIFs (GIFs come from GIPHY). GIFs use small versions, download once, and are decoded in the background, so chat scrolls smoothly. The GIF search shows animated previews.
 - While the app runs in the background during a game, each new message posts a notification ("Alex: on my way", or "Alex sent a photo"). With the app open, unread counts show on the chat button and channel pills.
 - Photos and videos are sent **losslessly**, with no resizing or recompression. The only change is that location metadata is stripped without re-encoding, so a photo can't give away a hiding spot.
