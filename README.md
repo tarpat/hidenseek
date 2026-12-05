@@ -27,7 +27,7 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 ## How a game works
 
 1. **Create or join.** One player creates a game and gets a 6-character code (or an invite link like `hidenseek://join/ABC123`). Everyone else joins with it. There's no sign-in. Your name, color and photo live on your phone.
-2. **Set up.** The leader assigns roles (by hand or randomly), sets the play area (a circle, a rectangle, or a boundary drawn corner by corner), and adjusts the rules, including the optional shrinking zone and power-ups. The leader can change nearly all of these during the game too.
+2. **Set up.** The leader assigns roles (by hand or randomly), sets the play area (a circle, a rectangle, or a boundary drawn with your finger), and adjusts the rules, including the optional shrinking zone and power-ups. The leader can change nearly all of these during the game too.
 3. **Head start.** When the game starts, hiders get a head start (5 minutes by default) to hide. Seekers wait.
 4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, teammates' locations are live by default. The leader can also let hiders track seekers live. The hunt lasts 30 minutes by default.
 5. **Tag.** A seeker who catches a hider in person taps **Tag** in the app, and the hider becomes a seeker. Hiders can also mark themselves tagged.
@@ -74,7 +74,7 @@ In **Play area**, the leader picks a shape:
 
 - **Circle:** tap the map to place the center and drag the slider to set the radius (50 m to 3 km). Changes apply as you make them.
 - **Rectangle:** tap one corner, then the opposite corner. The rectangle is aligned north-up. Tap **Save area** to apply it.
-- **Draw:** tap each corner of the boundary in order (3 to 50 corners), with **Undo** and **Clear**. Tap **Save area** to apply it. The server rejects a boundary whose edges cross, or one that's too small or too large.
+- **Draw:** trace the boundary with one finger. The outline closes itself, and drawing again replaces it. Use two fingers to move the map and pinch to zoom, so you can frame the area before you draw. The app smooths the stroke into at most 50 corners. If the outline crosses itself or is too short, it says so and you draw again. Tap **Save area** to apply it. The server also rejects a boundary whose edges cross, or one that's too small or too large.
 
 Out-of-bounds checks use the real shape, with the same GPS-noise tolerance as circles: a player is only out when they're clearly outside for two readings in a row.
 
@@ -331,6 +331,7 @@ hidenseek/
         ├── Models.swift              Data types shared with the server's JSON
         ├── HomeView / LobbyView / GameView / ChatView / ResultsView
         ├── PlayAreaView.swift         Play-area editor: circle, rectangle, or drawn boundary
+        ├── DrawMapView.swift          Map for drawing a boundary: one finger draws, two fingers move and zoom
         ├── PowerupsView.swift         Power-ups settings page, in-game power-up sheet, status labels
         ├── LocationService.swift     Gameplay tracking and one-time map location
         ├── Media.swift               Lossless photo/video handling, uploads, Photos saving
@@ -362,7 +363,6 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 
 ## Not built yet
 
-- Freehand drawing of the play area (boundaries are drawn by tapping corners)
 - Moving the zone's center between shrinks
 - Animated replay of a finished game (the full-resolution routes are kept, so it can be added)
 - Players choosing their own role in the lobby
