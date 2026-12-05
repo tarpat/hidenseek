@@ -53,9 +53,8 @@ struct GeofenceEditorView: View, Equatable {
                     UserAnnotation()
                     mapContent(proxy)
                 }
-                // Flat, without points of interest: much lighter than 3D terrain and buildings, and
-                // easier to read when marking out an area.
-                .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
+                // Flat: much lighter than 3D terrain and buildings.
+                .mapStyle(.standard(elevation: .flat))
                 .mapControls { MapCompass() }
                 .onTapGesture { point in
                     if let c = proxy.convert(point, from: .local) { tapped(c) }

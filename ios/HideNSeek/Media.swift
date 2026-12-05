@@ -138,6 +138,13 @@ enum Transfer {
         let preview: String?
         let w: Double
         let h: Double
+
+        /// What the picker shows: the small animated preview, or the GIF itself if the server sent a
+        /// still image (older servers send GIPHY's `_still` rendition, whose file ends in `_s.gif`).
+        var animatedPreview: String {
+            guard let preview, let file = URL(string: preview)?.lastPathComponent, !file.contains("_s.") else { return url }
+            return preview
+        }
     }
 
     static func gifs(query: String, endpoint: Endpoint) async throws -> [GifItem] {

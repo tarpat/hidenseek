@@ -408,7 +408,7 @@ struct GifPickerView: View {
                             dismiss()
                         } label: {
                             Color(.secondarySystemBackground).overlay {
-                                if let u = URL(string: g.preview ?? g.url) { GIFView(url: u, fill: true, maxPixel: 300) }
+                                if let u = URL(string: g.animatedPreview) { GIFView(url: u, fill: true, maxPixel: 300) }
                             }
                             .frame(height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
                         }
