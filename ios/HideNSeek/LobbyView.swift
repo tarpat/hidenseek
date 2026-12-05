@@ -1,5 +1,5 @@
-import SwiftUI
 import MapKit
+import SwiftUI
 
 struct LobbyView: View {
     @Environment(GameClient.self) private var client
@@ -60,8 +60,11 @@ struct LobbyView: View {
                     }
                     Section {
                         Button("Start game") { client.startGame() }.disabled(problem != nil).bold()
-                        if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
-                        else if !s.hasArea { Text("No play area is set, so players won't be kept inside a boundary.").font(.footnote).foregroundStyle(.orange) }
+                        if let problem {
+                            Text(problem).font(.footnote).foregroundStyle(.secondary)
+                        } else if !s.hasArea {
+                            Text("No play area is set, so players won't be kept inside a boundary.").font(.footnote).foregroundStyle(.orange)
+                        }
                     }
                 } else {
                     Section { Text("Keep the app open until the leader starts the game.").foregroundStyle(.secondary) }
@@ -71,8 +74,12 @@ struct LobbyView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Leave", role: .destructive) { confirmLeave = true } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showChat = true } label: { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
-                        .badge(client.unread.values.reduce(0, +))
+                    Button {
+                        showChat = true
+                    } label: {
+                        Label("Chat", systemImage: "bubble.left.and.bubble.right")
+                    }
+                    .badge(client.unread.values.reduce(0, +))
                 }
             }
             .confirmationDialog("Leave this game?", isPresented: $confirmLeave) {
@@ -151,7 +158,8 @@ struct GameSettingsView: View {
         let path = radii.map { "\(Int($0)) m" }.joined(separator: " → ")
         if s.areaShape != .circle {
             let pct = radii.map { "\(Int(($0 / s.radiusM * 100).rounded()))%" }.joined(separator: " → ")
-            return "First shrink \(Fmt.duration(s.zoneShrinkStart)) into the hunt, then every \(Fmt.duration(s.zoneShrinkInterval)). Your shape shrinks toward its middle, keeping its outline: \(pct) of its original size. The next zone shows as a dashed red outline."
+            return "First shrink \(Fmt.duration(s.zoneShrinkStart)) into the hunt, then every \(Fmt.duration(s.zoneShrinkInterval)). "
+                + "Your shape shrinks toward its middle, keeping its outline: \(pct) of its original size. The next zone shows as a dashed red outline."
         }
         return "First shrink \(Fmt.duration(s.zoneShrinkStart)) into the hunt, then every \(Fmt.duration(s.zoneShrinkInterval)). \(path). The next zone shows as a dashed red circle."
     }
@@ -167,7 +175,9 @@ struct GameSettingsView: View {
                 durationRow(.grace)
                 Toggle("Warn seekers who leave the area", isOn: $s.warnSeekers)
                 durationRow(.offlineHider)
-            } header: { Text("Rules") } footer: {
+            } header: {
+                Text("Rules")
+            } footer: {
                 Text("Hiders who stay outside the play area past the grace period, or who stop sharing their location, become seekers.")
             }
             Section {
@@ -178,7 +188,9 @@ struct GameSettingsView: View {
                     Stepper("Each shrink: -\(Int(s.zoneShrinkPct))% radius", value: $s.zoneShrinkPct, in: 5...75, step: 5)
                     Stepper("Smallest zone: \(Int(s.zoneMinRadius)) m", value: $s.zoneMinRadius, in: 10...1000, step: 10)
                 }
-            } header: { Text("Shrinking zone") } footer: {
+            } header: {
+                Text("Shrinking zone")
+            } footer: {
                 if s.zoneShrinks {
                     Text(shrinkSummary)
                 } else {
@@ -196,7 +208,10 @@ struct GameSettingsView: View {
                 Toggle("Hiders can mark themselves tagged", isOn: $s.hiderSelfTag)
                 Toggle("Allow joining after the game starts", isOn: $s.allowLateJoin)
                 if s.allowLateJoin {
-                    Picker("Late joiners become", selection: $s.lateJoinRole) { Text("Seekers").tag("seeker"); Text("Hiders").tag("hider") }
+                    Picker("Late joiners become", selection: $s.lateJoinRole) {
+                        Text("Seekers").tag("seeker")
+                        Text("Hiders").tag("hider")
+                    }
                 }
                 Toggle("Seekers see each other live", isOn: $s.seekersSeeEachOther)
                 Toggle("Hiders see seekers live", isOn: $s.showSeekersToHiders)

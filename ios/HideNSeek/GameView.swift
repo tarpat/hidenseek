@@ -1,5 +1,5 @@
-import SwiftUI
 import MapKit
+import SwiftUI
 
 struct GameView: View {
     @Environment(GameClient.self) private var client
@@ -63,11 +63,19 @@ struct GameView: View {
                 barButton("bolt.fill", badge: p.charges) { showPowerups = true }
             }
             if client.myRole == .seeker {
-                Button { showTag = true } label: { Label("Tag", systemImage: "hand.tap.fill").font(.headline).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
+                Button {
+                    showTag = true
+                } label: {
+                    Label("Tag", systemImage: "hand.tap.fill").font(.headline).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
             } else if client.myRole == .hider, client.state?.settings.hiderSelfTag == true {
-                Button { confirmSelfTag = true } label: { Label("I'm out", systemImage: "flag.fill").font(.headline).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).tint(.blue).controlSize(.large)
+                Button {
+                    confirmSelfTag = true
+                } label: {
+                    Label("I'm out", systemImage: "flag.fill").font(.headline).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(.blue).controlSize(.large)
             } else {
                 Spacer()
             }
@@ -91,8 +99,11 @@ struct GameView: View {
 
     private var leaderMenu: some View {
         Menu {
-            if client.state?.paused == true { Button("Resume game", systemImage: "play.fill") { client.resume() } }
-            else { Button("Pause game", systemImage: "pause.fill") { client.pause() } }
+            if client.state?.paused == true {
+                Button("Resume game", systemImage: "play.fill") { client.resume() }
+            } else {
+                Button("Pause game", systemImage: "pause.fill") { client.pause() }
+            }
             Button("Ping everyone now", systemImage: "dot.radiowaves.left.and.right") { client.manualPing() }
             Button("Game rules", systemImage: "slider.horizontal.3") { showSettings = true }
             Button("Play area", systemImage: "circle.dashed") { showGeofence = true }
@@ -157,7 +168,8 @@ struct GameMap: View {
     }
 
     private func label(_ p: LivePos) -> String {
-        let sharedSeeker = client.myRole == .hider && client.player(p.id)?.role == .seeker
+        let sharedSeeker =
+            client.myRole == .hider && client.player(p.id)?.role == .seeker
             && client.state?.settings.showSeekersToHiders == true
         guard let v = p.speed, sharedSeeker || client.state?.settings.showTeamSpeed == true || client.state?.status == "ended" else { return client.name(p.id) }
         return "\(client.name(p.id)) · \(Fmt.speed(v, metric: client.metric))"
@@ -265,8 +277,13 @@ struct TagSheet: View {
             .navigationTitle("Tag a hider")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
             .confirmationDialog("Tag \(target?.name ?? "")?", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), presenting: target) { t in
-                Button("Tag \(t.name)", role: .destructive) { client.tag(t.id); dismiss() }
-            } message: { _ in Text("They'll become a seeker.") }
+                Button("Tag \(t.name)", role: .destructive) {
+                    client.tag(t.id)
+                    dismiss()
+                }
+            } message: { _ in
+                Text("They'll become a seeker.")
+            }
         }
         .presentationDetents([.medium, .large])
     }

@@ -20,7 +20,9 @@ struct PowerupSettingsView: View {
                     if s.powerMode == .charges {
                         Stepper("Starting charges: \(s.startingCharges)", value: $s.startingCharges, in: 1...10)
                     }
-                } header: { Text("Charges") } footer: {
+                } header: {
+                    Text("Charges")
+                } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(s.powerMode.detail)
                         if s.powerMode == .pickups && !s.hasArea {
@@ -39,18 +41,22 @@ struct PowerupSettingsView: View {
     private func powerSection(_ title: String, role: Role) -> some View {
         Section {
             ForEach(Power.allCases.filter { $0.role == role }) { power in
-                Toggle(isOn: Binding(
-                    get: { s.enabledPowers.contains(power) },
-                    set: { on in
-                        var set = s.enabledPowers
-                        if on { set.insert(power) } else { set.remove(power) }
-                        s.enabledPowers = set
-                    }
-                )) {
+                Toggle(
+                    isOn: Binding(
+                        get: { s.enabledPowers.contains(power) },
+                        set: { on in
+                            var set = s.enabledPowers
+                            if on { set.insert(power) } else { set.remove(power) }
+                            s.enabledPowers = set
+                        }
+                    )
+                ) {
                     PowerLabel(power: power)
                 }
             }
-        } header: { Text(title) } footer: {
+        } header: {
+            Text(title)
+        } footer: {
             if role == .hider && s.enabledPowers.contains(.zone_delay) && !s.zoneShrinks {
                 Text("Zone delay only works when the shrinking zone is on.")
             }
@@ -105,7 +111,10 @@ struct PowerupSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
             .confirmationDialog("Use \(confirm?.title ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { power in
-                Button("Use \(power.title)") { client.usePowerup(power); dismiss() }
+                Button("Use \(power.title)") {
+                    client.usePowerup(power)
+                    dismiss()
+                }
             } message: { power in
                 Text(power.detail + " Everyone will be told you used it.")
             }
@@ -164,11 +173,11 @@ struct PowerupStatus: View {
                 let chips = chips(p, now: now)
                 if !chips.isEmpty {
                     HStack(spacing: 6) {
-                        ForEach(chips, id: \.0) { text, icon, color in
-                            Label(text, systemImage: icon)
+                        ForEach(chips, id: \.text) { chip in
+                            Label(chip.text, systemImage: chip.icon)
                                 .font(.caption.bold()).monospacedDigit()
                                 .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(color, in: Capsule()).foregroundStyle(.white)
+                                .background(chip.color, in: Capsule()).foregroundStyle(.white)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -177,15 +186,26 @@ struct PowerupStatus: View {
         }
     }
 
-    private func chips(_ p: PowerState, now: Double) -> [(String, String, Color)] {
-        var out: [(String, String, Color)] = []
+    private struct Chip {
+        let text: String
+        let icon: String
+        let color: Color
+        init(_ text: String, _ icon: String, _ color: Color) {
+            self.text = text
+            self.icon = icon
+            self.color = color
+        }
+    }
+
+    private func chips(_ p: PowerState, now: Double) -> [Chip] {
+        var out: [Chip] = []
         if p.freezeUntil > now {
             let text = client.myRole == .hider ? "Seekers see you \(Fmt.clock(p.freezeUntil - now))" : "Freeze \(Fmt.clock(p.freezeUntil - now))"
-            out.append((text, "snowflake", client.myRole == .hider ? .red : .cyan))
+            out.append(Chip(text, "snowflake", client.myRole == .hider ? .red : .cyan))
         }
-        if p.radarUntil > now { out.append(("Radar \(Fmt.clock(p.radarUntil - now))", "scope", .blue)) }
-        if p.ghostPending { out.append(("Ghost ready", "eye.slash.fill", .indigo)) }
-        if p.decoyPending { out.append(("Decoy ready", "person.2.wave.2.fill", .indigo)) }
+        if p.radarUntil > now { out.append(Chip("Radar \(Fmt.clock(p.radarUntil - now))", "scope", .blue)) }
+        if p.ghostPending { out.append(Chip("Ghost ready", "eye.slash.fill", .indigo)) }
+        if p.decoyPending { out.append(Chip("Decoy ready", "person.2.wave.2.fill", .indigo)) }
         return out
     }
 }

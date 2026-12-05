@@ -72,7 +72,11 @@ export class Room {
   endedHandled = false;
   results?: unknown;
 
-  constructor(readonly code: string, readonly engine: GameEngine, readonly now: () => number = Date.now) {
+  constructor(
+    readonly code: string,
+    readonly engine: GameEngine,
+    readonly now: () => number = Date.now,
+  ) {
     this.lastActivity = now();
   }
 
@@ -131,8 +135,7 @@ export class Room {
     const sender = this.engine.players.get(env.senderId);
     if (!sender) return { ok: false, error: 'not in game' };
     if (!canRead(sender.role, env.channel)) return { ok: false, error: 'you cannot post in that channel' };
-    let pending: Set<string>;
-    pending = new Set();
+    const pending = new Set<string>();
     for (const p of this.engine.players.values()) if (p.id !== env.senderId && canRead(p.role, env.channel)) pending.add(p.id);
     if (env.mediaId) {
       const m = this.media.get(env.mediaId);
@@ -196,10 +199,11 @@ export class Room {
 
   sweepRelay(): void {
     const t = this.now();
-    for (const [id, q] of this.queue) if (t >= q.expires) {
-      this.queue.delete(id);
-      if (q.env.mediaId) this.dropMedia(q.env.mediaId);
-    }
+    for (const [id, q] of this.queue)
+      if (t >= q.expires) {
+        this.queue.delete(id);
+        if (q.env.mediaId) this.dropMedia(q.env.mediaId);
+      }
     for (const [id, m] of this.media) if (t >= m.expires) this.dropMedia(id);
   }
 

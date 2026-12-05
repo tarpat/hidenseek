@@ -32,7 +32,10 @@ class Client {
       this.msgs.push(m);
       if (m.type === 'state') this.state = m;
       if (m.type === 'joined') ({ token: this.token, code: this.code, playerId: this.id } = m);
-      if (m.type === 'snapshot') (this.snapshot = m, this.snaps.push(m));
+      if (m.type === 'snapshot') {
+        this.snapshot = m;
+        this.snaps.push(m);
+      }
       if (m.type === 'chat') this.chats.push(m.msg);
       if (m.type === 'results') this.results = m;
       if (m.type === 'event') this.events.push(m.event);
@@ -98,12 +101,18 @@ test('leader settings notify other players and optionally reveal live seeker pos
     leader.send({ type: 'update_settings', patch: { headStartMs: 0 } });
     leader.send({ type: 'start' });
     await until(() => hider.state?.status === 'active' && seeker.state?.status === 'active');
-    assert.deepEqual(changes(hider).map((e) => e.changedKeys), [['center', 'radiusM'], ['headStartMs']]);
+    assert.deepEqual(
+      changes(hider).map((e) => e.changedKeys),
+      [['center', 'radiusM'], ['headStartMs']],
+    );
 
     seeker.send({ type: 'location', lat: 30, lng: -97, acc: 5, speed: 2 });
     hider.send({ type: 'location', lat: 30.0001, lng: -97, acc: 5, speed: 1 });
     await until(() => hider.state.live.some((p: any) => p.id === hider.id) && seeker.state.live.some((p: any) => p.id === seeker.id));
-    assert.equal(hider.state.live.some((p: any) => p.id === seeker.id), false);
+    assert.equal(
+      hider.state.live.some((p: any) => p.id === seeker.id),
+      false,
+    );
 
     leader.send({ type: 'update_settings', patch: { hidersSeeSeekers: true, seekersSeeEachOther: false, showTeamSpeed: false } });
     await until(() => hider.state.settings.hidersSeeSeekers && seeker.state.settings.hidersSeeSeekers);
@@ -113,11 +122,17 @@ test('leader settings notify other players and optionally reveal live seeker pos
     const liveSeeker = hider.state.live.find((p: any) => p.id === seeker.id);
     assert.equal(liveSeeker.lat, 30);
     assert.equal(liveSeeker.speed, 2);
-    assert.equal(seeker.state.live.some((p: any) => p.id === hider.id), false);
+    assert.equal(
+      seeker.state.live.some((p: any) => p.id === hider.id),
+      false,
+    );
 
     leader.send({ type: 'update_settings', patch: { hidersSeeSeekers: false } });
     await until(() => !hider.state.settings.hidersSeeSeekers && !leader.state.settings.hidersSeeSeekers);
-    assert.equal(hider.state.live.some((p: any) => p.id === seeker.id), false);
+    assert.equal(
+      hider.state.live.some((p: any) => p.id === seeker.id),
+      false,
+    );
     assert.equal(changes(hider)[3].settings.hidersSeeSeekers, false);
     assert.equal(changes(leader).length, 0);
   } finally {
@@ -138,7 +153,11 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     S1.send({ type: 'join', code: L.code, name: 'S1', color: '#ffff00' });
     await until(() => H1.id && H2.id && S1.id, 2000, 'joins');
     await until(() => L.state?.roster.length === 4, 2000, 'roster');
-    assert.ok(L.has((m) => m.type === 'avatars' && Object.values(m.avatars).includes('AAAA')) || H1.has((m) => m.type === 'avatars' && Object.values(m.avatars).includes('AAAA')), 'avatars are relayed');
+    assert.ok(
+      L.has((m) => m.type === 'avatars' && Object.values(m.avatars).includes('AAAA')) ||
+        H1.has((m) => m.type === 'avatars' && Object.values(m.avatars).includes('AAAA')),
+      'avatars are relayed',
+    );
 
     // only the leader can change things
     await H1.expectError(() => H1.send({ type: 'set_role', playerId: H1.id, role: 'seeker' }), /leader/);
@@ -156,7 +175,12 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     await until(() => H1.state?.settings.headStartMs === 800 && H1.state?.settings.center, 2000, 'settings');
     assert.equal(H1.state.settings.bogus, undefined, 'unknown settings are dropped');
 
-    for (const [c, off] of [[L, 0], [S1, 1], [H1, 2], [H2, 3]] as [Client, number][]) {
+    for (const [c, off] of [
+      [L, 0],
+      [S1, 1],
+      [H1, 2],
+      [H2, 3],
+    ] as [Client, number][]) {
       c.send({ type: 'location', lat: 30.2849 + off * 1e-4, lng: -97.7341, acc: 5, speed: 1 + off });
     }
     await sleep(120);
@@ -366,7 +390,10 @@ test('restart recovery: phones hand back their encrypted snapshot and the game r
     assert.equal(appB.registry.rooms.size, 0);
     const L2 = await Client.connect(portB);
     const P2 = await Client.connect(portB);
-    for (const [c, tok, snap] of [[L2, tokens.L, latest], [P2, tokens.P, stale]] as [Client, string, any][]) {
+    for (const [c, tok, snap] of [
+      [L2, tokens.L, latest],
+      [P2, tokens.P, stale],
+    ] as [Client, string, any][]) {
       c.send({ type: 'rejoin', code, token: tok });
       await until(() => c.has((m) => m.type === 'need_restore'), 2000, 'need_restore');
       c.send({ type: 'restore', code, token: tok, version: snap.version, blob: snap.blob });
@@ -443,9 +470,17 @@ test('power-ups: every use is announced to everyone; pulse pings and sense resul
     seeker.send({ type: 'use_powerup', power: 'pulse' });
     await until(() => used(hider, 'pulse') && seeker.state.lastPing?.seekersOnly, 2000, 'pulse announced');
     await sleep(150);
-    assert.equal(hider.events.some((e) => e.type === 'ping' && e.seekersOnly), false, 'pulse locations stay with seekers');
+    assert.equal(
+      hider.events.some((e) => e.type === 'ping' && e.seekersOnly),
+      false,
+      'pulse locations stay with seekers',
+    );
     assert.equal(hider.state.lastPing, null);
-    assert.equal(seeker.state.lastPing.positions.some((p: any) => p.id === hider.id), false, 'ghosted hider left out');
+    assert.equal(
+      seeker.state.lastPing.positions.some((p: any) => p.id === hider.id),
+      false,
+      'ghosted hider left out',
+    );
 
     // Sense: everyone is told it was used, only seekers get the answer.
     seeker2.send({ type: 'use_powerup', power: 'sense' });
@@ -467,7 +502,10 @@ test('play area: leader can set a rectangle or drawn boundary; bad shapes are re
     await until(() => leader.code && leader.state);
     const sq = (m: number) => m / 111_320;
     const rect = [
-      { lat: 30, lng: -97 }, { lat: 30, lng: -97 + sq(200) }, { lat: 30 + sq(100), lng: -97 + sq(200) }, { lat: 30 + sq(100), lng: -97 },
+      { lat: 30, lng: -97 },
+      { lat: 30, lng: -97 + sq(200) },
+      { lat: 30 + sq(100), lng: -97 + sq(200) },
+      { lat: 30 + sq(100), lng: -97 },
     ];
     leader.send({ type: 'set_geofence', shape: 'rectangle', points: rect });
     await until(() => leader.state.settings.shape === 'rectangle');

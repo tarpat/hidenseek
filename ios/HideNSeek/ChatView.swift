@@ -1,7 +1,7 @@
-import SwiftUI
-import PhotosUI
 import AVKit
 import ImageIO
+import PhotosUI
+import SwiftUI
 
 struct ChatView: View {
     @Environment(GameClient.self) private var client
@@ -41,18 +41,29 @@ struct ChatView: View {
             .navigationTitle("Chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
-            .onAppear { client.activeChannel = channel; client.unread[channel] = 0 }
+            .onAppear {
+                client.activeChannel = channel
+                client.unread[channel] = 0
+            }
             .onDisappear { client.activeChannel = nil }
-            .onChange(of: channel) { _, c in client.activeChannel = c; client.unread[c] = 0 }
+            .onChange(of: channel) { _, c in
+                client.activeChannel = c
+                client.unread[c] = 0
+            }
             .onChange(of: client.visibleChannels) { _, v in if !v.contains(channel) { channel = "all" } }
             .onChange(of: item) { _, new in
                 guard let new else { return }
-                Task { await send(picked: new); item = nil }
+                Task {
+                    await send(picked: new)
+                    item = nil
+                }
             }
             .sheet(isPresented: $showCamera) {
-                CameraPicker(onPhoto: { d in Task { await client.sendPhoto(data: d, channel: channel) } },
-                             onVideo: { u in Task { await client.sendVideo(file: u, channel: channel) } })
-                    .ignoresSafeArea()
+                CameraPicker(
+                    onPhoto: { d in Task { await client.sendPhoto(data: d, channel: channel) } },
+                    onVideo: { u in Task { await client.sendVideo(file: u, channel: channel) } }
+                )
+                .ignoresSafeArea()
             }
             .sheet(isPresented: $showGifs) { GifPickerView(channel: channel) }
             .fullScreenCover(item: $viewing) { m in MediaViewer(message: m) }
@@ -67,15 +78,26 @@ struct ChatView: View {
             HStack(spacing: 10) {
                 if media {
                     PhotosPicker(selection: $item, matching: .any(of: [.images, .videos])) { Image(systemName: "photo").font(.title3) }
-                    Button { showCamera = true } label: { Image(systemName: "camera").font(.title3) }
-                    Button { showGifs = true } label: { Text("GIF").font(.caption.bold()).padding(4).overlay(RoundedRectangle(cornerRadius: 4).stroke(lineWidth: 1.5)) }
+                    Button {
+                        showCamera = true
+                    } label: {
+                        Image(systemName: "camera").font(.title3)
+                    }
+                    Button {
+                        showGifs = true
+                    } label: {
+                        Text("GIF").font(.caption.bold()).padding(4).overlay(RoundedRectangle(cornerRadius: 4).stroke(lineWidth: 1.5))
+                    }
                 }
                 TextField("Message \(title(channel))", text: $text, axis: .vertical).lineLimit(1...4)
                     .textFieldStyle(.roundedBorder).disabled(!enabled)
                 Button {
-                    client.sendText(text, channel: channel); text = ""
-                } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
-                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || !enabled)
+                    client.sendText(text, channel: channel)
+                    text = ""
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.title)
+                }
+                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || !enabled)
             }
         }
         .padding(10).background(.bar)
@@ -138,8 +160,12 @@ struct MessageRow: View {
                     RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemBackground))
                     VStack(spacing: 4) {
                         switch m.status {
-                        case "downloading": ProgressView(); Text("Downloading…").font(.caption)
-                        case "expired": Image(systemName: "clock.badge.xmark"); Text("No longer available").font(.caption)
+                        case "downloading":
+                            ProgressView()
+                            Text("Downloading…").font(.caption)
+                        case "expired":
+                            Image(systemName: "clock.badge.xmark")
+                            Text("No longer available").font(.caption)
                         default:
                             Image(systemName: m.kind == "video" ? "video.fill" : "photo")
                             Text(m.kind == "video" ? "Tap to download video" : "Tap to download").font(.caption)
@@ -197,7 +223,11 @@ struct MediaViewer: View {
                     Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white.opacity(0.9)).padding() }
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark.circle.fill").font(.largeTitle).foregroundStyle(.white.opacity(0.9)).padding()
+            }
         }
     }
 }
@@ -219,10 +249,15 @@ struct GifPickerView: View {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     ForEach(gifs) { g in
                         Button {
-                            client.sendGif(url: g.url, channel: channel); dismiss()
+                            client.sendGif(url: g.url, channel: channel)
+                            dismiss()
                         } label: {
-                            AsyncImage(url: URL(string: g.preview ?? g.url)) { img in img.resizable().scaledToFill() } placeholder: { Color(.secondarySystemBackground) }
-                                .frame(height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
+                            AsyncImage(url: URL(string: g.preview ?? g.url)) { img in
+                                img.resizable().scaledToFill()
+                            } placeholder: {
+                                Color(.secondarySystemBackground)
+                            }
+                            .frame(height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                     }
                 }.padding(8)
@@ -235,8 +270,12 @@ struct GifPickerView: View {
             .task(id: query) {
                 try? await Task.sleep(for: .milliseconds(400))
                 guard !Task.isCancelled, let ep = client.endpointForGifs() else { return }
-                do { gifs = try await Transfer.gifs(query: query, endpoint: ep); error = gifs.isEmpty ? "No GIFs found" : nil }
-                catch { self.error = error.localizedDescription }
+                do {
+                    gifs = try await Transfer.gifs(query: query, endpoint: ep)
+                    error = gifs.isEmpty ? "No GIFs found" : nil
+                } catch {
+                    self.error = error.localizedDescription
+                }
             }
         }
     }

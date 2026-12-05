@@ -15,8 +15,13 @@ export const POWERS = ['decoy', 'ghost', 'radar', 'zone_delay', 'pulse', 'sense'
 export type Power = (typeof POWERS)[number];
 export type PowerupMode = 'charges' | 'earned' | 'pickups';
 export const POWER_ROLE: Record<Power, 'hider' | 'seeker'> = {
-  decoy: 'hider', ghost: 'hider', radar: 'hider', zone_delay: 'hider',
-  pulse: 'seeker', sense: 'seeker', freeze: 'seeker',
+  decoy: 'hider',
+  ghost: 'hider',
+  radar: 'hider',
+  zone_delay: 'hider',
+  pulse: 'seeker',
+  sense: 'seeker',
+  freeze: 'seeker',
 };
 export const isPower = (x: unknown): x is Power => typeof x === 'string' && (POWERS as readonly string[]).includes(x);
 
@@ -124,7 +129,20 @@ export function sanitizeSettings(p: any): Partial<Settings> {
   if (typeof out.powerupCharges === 'number') out.powerupCharges = Math.round(out.powerupCharges);
   if (Array.isArray(p.powerups)) out.powerups = POWERS.filter((k) => p.powerups.includes(k));
   if (p.powerupMode === 'charges' || p.powerupMode === 'earned' || p.powerupMode === 'pickups') out.powerupMode = p.powerupMode;
-  for (const k of ['warnSeekers', 'hiderSelfTag', 'allowLateJoin', 'chatEnabled', 'mediaEnabled', 'showTeamSpeed', 'seekersSeeEachOther', 'hidersSeeSeekers', 'awards', 'shrinkEnabled', 'powerupsEnabled']) bool(k);
+  for (const k of [
+    'warnSeekers',
+    'hiderSelfTag',
+    'allowLateJoin',
+    'chatEnabled',
+    'mediaEnabled',
+    'showTeamSpeed',
+    'seekersSeeEachOther',
+    'hidersSeeSeekers',
+    'awards',
+    'shrinkEnabled',
+    'powerupsEnabled',
+  ])
+    bool(k);
   if (p.lateJoinRole === 'hider' || p.lateJoinRole === 'seeker') out.lateJoinRole = p.lateJoinRole;
   const c = p.center;
   if (c && typeof c.lat === 'number' && typeof c.lng === 'number' && Math.abs(c.lat) <= 90 && Math.abs(c.lng) <= 180) {
@@ -168,9 +186,13 @@ export type GameEvent =
   | { type: 'settings_changed'; at: number; changeId: string; by: string; changedKeys: (keyof Settings)[]; settings: Settings }
   | { type: 'ping'; at: number; seq: number; number?: number; seekersOnly?: boolean; audience?: 'seeker' }
   | {
-      type: 'powerup'; at: number; playerId: string; power: Power;
-      until?: number; near?: boolean; nextShrinkAt?: number | null; // near is only sent to seekers
-
+      type: 'powerup';
+      at: number;
+      playerId: string;
+      power: Power;
+      until?: number;
+      near?: boolean;
+      nextShrinkAt?: number | null; // near is only sent to seekers
     }
   | { type: 'pickups_spawned'; at: number; count: number }
   | { type: 'pickup_claimed'; at: number; playerId: string; pickupId: string }
@@ -300,9 +322,7 @@ export class GameEngine {
     if (this.status === 'active' && changed.some((key) => key === 'headStartMs' || key === 'durationMs' || key === 'pingIntervalMs')) {
       this.huntStartsAt = this.startsAt + this.settings.headStartMs;
       this.endsAt = this.huntStartsAt + this.settings.durationMs;
-      this.nextPingAt = this.pings.length
-        ? this.pings[this.pings.length - 1].at + this.settings.pingIntervalMs
-        : this.firstPingAt();
+      this.nextPingAt = this.pings.length ? this.pings[this.pings.length - 1].at + this.settings.pingIntervalMs : this.firstPingAt();
     }
     return changed;
   }
@@ -466,7 +486,12 @@ export class GameEngine {
       if (!grew && step > 0) {
         const z = this.zone(t);
         const e: GameEvent = {
-          type: 'zone_shrink', at: t, step, radiusM: z.radiusM, nextRadiusM: z.nextRadiusM, nextShrinkAt: z.nextShrinkAt,
+          type: 'zone_shrink',
+          at: t,
+          step,
+          radiusM: z.radiusM,
+          nextRadiusM: z.nextRadiusM,
+          nextShrinkAt: z.nextShrinkAt,
           pct: Math.round((z.radiusM / this.settings.radiusM) * 100), // size as a share of the original
         };
         this.events.push(e);
@@ -733,7 +758,10 @@ export class GameEngine {
       }
     }
     return {
-      step, radiusM, nextRadiusM, nextShrinkAt,
+      step,
+      radiusM,
+      nextRadiusM,
+      nextShrinkAt,
       polygon: this.zonePolygon(step),
       nextPolygon: nextShrinkAt === null ? null : this.zonePolygon(step + 1),
     };
@@ -760,8 +788,8 @@ export class GameEngine {
       if (me.role === 'seeker' && !s.seekersSeeEachOther) return false;
       return p.role === me.role || canHiderSeeSeeker(p);
     };
-    const canSeeSpeed = (p: EPlayer) => p.id === me.id || me.role === 'referee' || this.status === 'ended'
-      || (s.showTeamSpeed && p.role === me.role) || canHiderSeeSeeker(p);
+    const canSeeSpeed = (p: EPlayer) =>
+      p.id === me.id || me.role === 'referee' || this.status === 'ended' || (s.showTeamSpeed && p.role === me.role) || canHiderSeeSeeker(p);
     const live = [...this.players.values()]
       .filter((p) => p.loc && p.role !== 'referee' && (canSeeLive(p) || this.status === 'ended'))
       .map((p) => ({

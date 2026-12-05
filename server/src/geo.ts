@@ -123,7 +123,10 @@ export function selfIntersects(pts: LL[]): boolean {
 
 /** Bounding box of a polygon, for sampling random points inside it. */
 export function bounds(pts: LL[]) {
-  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+  let minLat = Infinity,
+    maxLat = -Infinity,
+    minLng = Infinity,
+    maxLng = -Infinity;
   for (const p of pts) {
     minLat = Math.min(minLat, p.lat);
     maxLat = Math.max(maxLat, p.lat);

@@ -1,5 +1,5 @@
-import SwiftUI
 import MapKit
+import SwiftUI
 
 /// Leader's play-area editor: a circle, a rectangle (two opposite corners) or a drawn boundary
 /// (tap to place each corner). Circles save as you edit; rectangles and drawn shapes save with
@@ -10,8 +10,8 @@ struct GeofenceEditorView: View {
     @State private var shape: AreaShape
     @State private var center: CLLocationCoordinate2D?
     @State private var radius: Double
-    @State private var corners: [CLLocationCoordinate2D] // rectangle: up to 2 opposite corners
-    @State private var points: [CLLocationCoordinate2D] // drawn boundary
+    @State private var corners: [CLLocationCoordinate2D]  // rectangle: up to 2 opposite corners
+    @State private var points: [CLLocationCoordinate2D]  // drawn boundary
     @State private var dirty = false
     @State private var camera: MapCameraPosition
     @State private var locating = false
@@ -55,7 +55,10 @@ struct GeofenceEditorView: View {
             let coordinate = await client.requestPlayAreaLocation()
             guard !Task.isCancelled, locating else { return }
             locating = false
-            guard let coordinate else { locationError = true; return }
+            guard let coordinate else {
+                locationError = true
+                return
+            }
             camera = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: radius * 3, longitudinalMeters: radius * 3))
             if shape == .circle {
                 center = coordinate
@@ -123,8 +126,11 @@ struct GeofenceEditorView: View {
             } else {
                 HStack {
                     if shape == .polygon {
-                        Button("Undo", systemImage: "arrow.uturn.backward") { points.removeLast(); dirty = true }
-                            .disabled(points.isEmpty)
+                        Button("Undo", systemImage: "arrow.uturn.backward") {
+                            points.removeLast()
+                            dirty = true
+                        }
+                        .disabled(points.isEmpty)
                     }
                     Button("Clear", systemImage: "trash", role: .destructive) {
                         if shape == .rectangle { corners = [] } else { points = [] }
@@ -189,7 +195,8 @@ struct GeofenceEditorView: View {
     /// The 4 corners of the north-up rectangle spanned by the two tapped corners.
     private var rectangle: [CLLocationCoordinate2D]? {
         guard corners.count == 2 else { return nil }
-        let a = corners[0], b = corners[1]
+        let a = corners[0]
+        let b = corners[1]
         return [a, CLLocationCoordinate2D(latitude: a.latitude, longitude: b.longitude), b, CLLocationCoordinate2D(latitude: b.latitude, longitude: a.longitude)]
     }
 
@@ -214,9 +221,13 @@ struct GeofenceEditorView: View {
     }
 
     static func region(fitting pts: [CLLocationCoordinate2D]) -> MKCoordinateRegion {
-        let lats = pts.map(\.latitude), lngs = pts.map(\.longitude)
+        let lats = pts.map(\.latitude)
+        let lngs = pts.map(\.longitude)
         let center = CLLocationCoordinate2D(latitude: (lats.min()! + lats.max()!) / 2, longitude: (lngs.min()! + lngs.max()!) / 2)
-        return MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: max(0.002, (lats.max()! - lats.min()!) * 1.6),
-                                                                         longitudeDelta: max(0.002, (lngs.max()! - lngs.min()!) * 1.6)))
+        return MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(
+                latitudeDelta: max(0.002, (lats.max()! - lats.min()!) * 1.6),
+                longitudeDelta: max(0.002, (lngs.max()! - lngs.min()!) * 1.6)))
     }
 }

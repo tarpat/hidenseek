@@ -1,15 +1,17 @@
-import Foundation
-import UIKit
-import SwiftUI
-import ImageIO
 import AVFoundation
+import Foundation
+import ImageIO
 import Photos
 import PhotosUI
+import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
 enum MediaError: LocalizedError {
-    case unreadable, cannotStripLocation, uploadFailed(String), expired, noPhotosAccess
+    case unreadable, cannotStripLocation
+    case uploadFailed(String)
+    case expired, noPhotosAccess
 
     var errorDescription: String? {
         switch self {
@@ -25,7 +27,7 @@ enum MediaError: LocalizedError {
 struct PreparedMedia {
     let url: URL
     let mime: String
-    let kind: String // photo | video
+    let kind: String  // photo | video
     let size: Double
 }
 
@@ -84,7 +86,9 @@ struct Endpoint {
         c.path = ""
         c.query = nil
         guard let u = c.url else { return nil }
-        base = u; self.code = code; self.token = token
+        base = u
+        self.code = code
+        self.token = token
     }
 
     func request(_ path: String, query: [URLQueryItem] = [], method: String = "GET") -> URLRequest {
@@ -108,7 +112,10 @@ enum Transfer {
             let (data, resp) = try await URLSession.shared.upload(for: req, fromFile: file)
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if status == 200, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let id = o["mediaId"] as? String { return id }
-            if status == 503 { try await Task.sleep(for: .seconds(5)); continue }
+            if status == 503 {
+                try await Task.sleep(for: .seconds(5))
+                continue
+            }
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? "HTTP \(status)"
             throw MediaError.uploadFailed(msg)
         }
@@ -125,7 +132,13 @@ enum Transfer {
         try FileManager.default.moveItem(at: tmp, to: dest)
     }
 
-    struct GifItem: Decodable, Identifiable { let id: String; let url: String; let preview: String?; let w: Double; let h: Double }
+    struct GifItem: Decodable, Identifiable {
+        let id: String
+        let url: String
+        let preview: String?
+        let w: Double
+        let h: Double
+    }
 
     static func gifs(query: String, endpoint: Endpoint) async throws -> [GifItem] {
         struct R: Decodable { let gifs: [GifItem] }
@@ -145,7 +158,8 @@ enum PhotosSaver {
             let albumReq = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: album)
             var placeholders: [PHObjectPlaceholder] = []
             for item in items {
-                let r = item.isVideo
+                let r =
+                    item.isVideo
                     ? PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: item.url)
                     : PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: item.url)
                 if let p = r?.placeholderForCreatedAsset { placeholders.append(p) }
@@ -180,7 +194,9 @@ enum Notifier {
 struct MovieFile: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(contentType: .movie) { m in SentTransferredFile(m.url) } importing: { received in
+        FileRepresentation(contentType: .movie) { m in
+            SentTransferredFile(m.url)
+        } importing: { received in
             let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + received.file.pathExtension)
             try FileManager.default.copyItem(at: received.file, to: dest)
             return MovieFile(url: dest)

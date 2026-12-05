@@ -290,21 +290,21 @@ export function createApp(opts: AppOptions = {}) {
       }
       case 'join': {
         const room = typeof m.code === 'string' ? registry.get(m.code) : undefined;
-        if (!room) return fail(ws, 'game not found'), true;
-        if (room.engine.status === 'ended') return fail(ws, 'that game has ended'), true;
-        if (room.engine.status === 'active' && !room.engine.settings.allowLateJoin) return fail(ws, 'game already started'), true;
-        if (room.members.size >= MAX_PLAYERS) return fail(ws, 'game is full'), true;
+        if (!room) return (fail(ws, 'game not found'), true);
+        if (room.engine.status === 'ended') return (fail(ws, 'that game has ended'), true);
+        if (room.engine.status === 'active' && !room.engine.settings.allowLateJoin) return (fail(ws, 'game already started'), true);
+        if (room.members.size >= MAX_PLAYERS) return (fail(ws, 'game is full'), true);
         admitNew(ws, conn, room, cleanName(m.name), cleanColor(m.color), avatar, false);
         return true;
       }
       default: {
         // rejoin / restore: both carry code + token. 'restore' also carries a snapshot.
-        if (typeof m.code !== 'string' || typeof m.token !== 'string') return fail(ws, 'cannot rejoin', true), true;
+        if (typeof m.code !== 'string' || typeof m.token !== 'string') return (fail(ws, 'cannot rejoin', true), true);
         const code = m.code.toUpperCase();
         const room = registry.get(code);
         if (room) {
           const member = findMember(room, m.token);
-          if (!member) return fail(ws, 'cannot rejoin', true), true;
+          if (!member) return (fail(ws, 'cannot rejoin', true), true);
           if (avatar) member.avatar = avatar;
           enter(ws, conn, room, member, m.token);
           return true;
@@ -360,7 +360,9 @@ export function createApp(opts: AppOptions = {}) {
           const track = room.tracks.get(member.id) ?? [];
           room.tracks.set(member.id, track);
           if (from <= track.length) {
-            const fresh = (pts as number[][]).slice(track.length - from).filter((p) => Array.isArray(p) && p.length >= 5 && p.every((x) => typeof x === 'number'));
+            const fresh = (pts as number[][])
+              .slice(track.length - from)
+              .filter((p) => Array.isArray(p) && p.length >= 5 && p.every((x) => typeof x === 'number'));
             if (track.length + fresh.length <= 20_000) track.push(...fresh);
           }
           return sendTo(ws, { type: 'track_ack', epoch: room.epoch, count: track.length });
@@ -564,7 +566,7 @@ export function createApp(opts: AppOptions = {}) {
       }
       res.writeHead(404);
       res.end();
-    } catch (e) {
+    } catch {
       if (!res.headersSent) json(res, 500, { error: 'server error' });
     }
   });
@@ -632,8 +634,7 @@ export function createApp(opts: AppOptions = {}) {
   return {
     server,
     registry,
-    listen: (port: number) =>
-      new Promise<number>((resolve) => server.listen(port, () => resolve((server.address() as { port: number }).port))),
+    listen: (port: number) => new Promise<number>((resolve) => server.listen(port, () => resolve((server.address() as { port: number }).port))),
     close: () =>
       new Promise<void>((resolve) => {
         clearInterval(tickTimer);

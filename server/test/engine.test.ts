@@ -134,7 +134,10 @@ test('out of bounds needs 2 clear samples; hider converts after grace; returning
   g.onLocation('H2', at(400));
   clock.advance(59_000);
   g.onLocation('H2', at(400));
-  assert.equal(g.tick().some((e) => e.type === 'converted'), false);
+  assert.equal(
+    g.tick().some((e) => e.type === 'converted'),
+    false,
+  );
   clock.advance(2000);
   g.onLocation('H2', at(400));
   const conv = g.tick().find((e) => e.type === 'converted');
@@ -245,8 +248,15 @@ test('zone shrink: off by default, radius never changes', () => {
 test('zone shrink: steps on schedule, stops at the minimum, and moves the boundary', () => {
   // 1 min head start, 20 min hunt; first shrink 2 min into the hunt, then every 3 min, -50% each, min 60 m.
   const { g, clock } = setup({
-    headStartMs: MIN, durationMs: 20 * MIN, pingIntervalMs: 60 * MIN, darkHiderMs: 0,
-    shrinkEnabled: true, shrinkStartMs: 2 * MIN, shrinkIntervalMs: 3 * MIN, shrinkPct: 50, shrinkMinRadiusM: 60,
+    headStartMs: MIN,
+    durationMs: 20 * MIN,
+    pingIntervalMs: 60 * MIN,
+    darkHiderMs: 0,
+    shrinkEnabled: true,
+    shrinkStartMs: 2 * MIN,
+    shrinkIntervalMs: 3 * MIN,
+    shrinkPct: 50,
+    shrinkMinRadiusM: 60,
   });
   g.start();
   locAll(g);
@@ -274,8 +284,15 @@ test('zone shrink: steps on schedule, stops at the minimum, and moves the bounda
 
 test('zone shrink: pause freezes the schedule and missed steps collapse into one event', () => {
   const { g, clock } = setup({
-    headStartMs: 0, durationMs: 60 * MIN, pingIntervalMs: 60 * MIN, darkHiderMs: 0,
-    shrinkEnabled: true, shrinkStartMs: MIN, shrinkIntervalMs: MIN, shrinkPct: 10, shrinkMinRadiusM: 10,
+    headStartMs: 0,
+    durationMs: 60 * MIN,
+    pingIntervalMs: 60 * MIN,
+    darkHiderMs: 0,
+    shrinkEnabled: true,
+    shrinkStartMs: MIN,
+    shrinkIntervalMs: MIN,
+    shrinkPct: 10,
+    shrinkMinRadiusM: 10,
   });
   g.start();
   clock.advance(30_000);
@@ -294,13 +311,20 @@ test('zone shrink: pause freezes the schedule and missed steps collapse into one
   // Survives a snapshot round trip.
   const g2 = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())), clock.now);
   assert.equal(g2.zoneRadiusM(), g.zoneRadiusM());
-  assert.deepEqual(g2.tick().filter((e) => e.type === 'zone_shrink'), []);
+  assert.deepEqual(
+    g2.tick().filter((e) => e.type === 'zone_shrink'),
+    [],
+  );
 });
 
 test('zone shrink: settings are clamped', async () => {
   const { sanitizeSettings } = await import('../src/engine');
   assert.deepEqual(sanitizeSettings({ shrinkEnabled: true, shrinkPct: 500, shrinkIntervalMs: 1, shrinkMinRadiusM: 0, shrinkStartMs: -5 }), {
-    shrinkEnabled: true, shrinkPct: 90, shrinkIntervalMs: 30_000, shrinkMinRadiusM: 10, shrinkStartMs: 0,
+    shrinkEnabled: true,
+    shrinkPct: 90,
+    shrinkIntervalMs: 30_000,
+    shrinkMinRadiusM: 10,
+    shrinkStartMs: 0,
   });
 });
 
@@ -350,7 +374,11 @@ test('power-ups: ghost hides a hider from the next ping seekers see, once per ga
   const [e] = g.usePowerup('H1', 'ghost');
   assert.equal(e.type, 'powerup');
   g.manualPing();
-  const ids = (who: string) => g.viewFor(who).lastPing!.positions.map((p) => p.id).sort();
+  const ids = (who: string) =>
+    g
+      .viewFor(who)
+      .lastPing!.positions.map((p) => p.id)
+      .sort();
   assert.deepEqual(ids('S1'), ['H2', 'L', 'S1']);
   assert.deepEqual(ids('H2'), ['H1', 'H2', 'L', 'S1'], 'teammates see the truth');
   g.manualPing();
@@ -383,7 +411,11 @@ test('power-ups: pulse is a seeker-only ping and uses up a pending ghost', () =>
 
 test('power-ups: radar shows seekers to the hider for 30 s; freeze shows hiders to seekers for 60 s', () => {
   const { g, clock } = startHunt();
-  const live = (who: string) => g.viewFor(who).live.map((p) => p.id).sort();
+  const live = (who: string) =>
+    g
+      .viewFor(who)
+      .live.map((p) => p.id)
+      .sort();
   assert.deepEqual(live('H1'), ['H1', 'H2']);
   g.usePowerup('H1', 'radar');
   assert.deepEqual(live('H1'), ['H1', 'H2', 'L', 'S1']);
@@ -443,7 +475,7 @@ test('power-ups: earned mode gives seekers a charge per tag and hiders one per p
 test('power-ups: pickups spawn inside the zone and are claimed by walking over them', () => {
   const { g, clock } = startHunt({ powerupMode: 'pickups', radiusM: 300 });
   let seed = 7;
-  (g as any).rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); // varied spots
+  (g as any).rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // varied spots
   assert.equal(g.viewFor('H1').powerups!.charges, 0);
   const ev = g.tick();
   assert.ok(ev.some((e) => e.type === 'pickups_spawned'));
@@ -470,7 +502,10 @@ test('power-ups: state survives a snapshot and pause shifts power timers', () =>
   g.pause();
   clock.advance(10 * MIN);
   g.resume();
-  assert.ok(g.viewFor('S1').live.some((p) => p.id === 'H1'), 'freeze still running after pause');
+  assert.ok(
+    g.viewFor('S1').live.some((p) => p.id === 'H1'),
+    'freeze still running after pause',
+  );
   const g2 = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())), clock.now);
   assert.equal(g2.viewFor('H1').powerups!.charges, 2);
   assert.equal(g2.freezeUntil, g.freezeUntil);
@@ -479,6 +514,8 @@ test('power-ups: state survives a snapshot and pause shifts power timers', () =>
 test('power-ups: settings are sanitized', async () => {
   const { sanitizeSettings } = await import('../src/engine');
   assert.deepEqual(sanitizeSettings({ powerups: ['ghost', 'bogus', 'pulse'], powerupMode: 'cheat', powerupCharges: 99.4, powerupsEnabled: true }), {
-    powerups: ['ghost', 'pulse'], powerupCharges: 10, powerupsEnabled: true,
+    powerups: ['ghost', 'pulse'],
+    powerupCharges: 10,
+    powerupsEnabled: true,
   });
 });

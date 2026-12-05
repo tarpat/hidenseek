@@ -1,5 +1,5 @@
-import Foundation
 import CoreLocation
+import Foundation
 
 enum Role: String, Codable {
     case unassigned, hider, seeker, referee
@@ -283,7 +283,7 @@ struct PingMsg: Codable, Equatable {
 struct GameState: Codable {
     var serverTime: Double
     var epoch: Int
-    var status: String // lobby | active | ended
+    var status: String  // lobby | active | ended
     var role: Role
     var paused: Bool
     var timing: Timing
@@ -341,18 +341,18 @@ struct ChatEnvelope: Codable {
 /// A chat message as stored on this phone. Chat and media live only on the devices.
 struct LocalMessage: Codable, Identifiable, Equatable {
     var id: String
-    var channel: String // all | seekers | hiders
+    var channel: String  // all | seekers | hiders
     var senderId: String
     var senderName: String
-    var kind: String // text | photo | video | gif | system
+    var kind: String  // text | photo | video | gif | system
     var body: String?
     var mime: String?
-    var mediaFile: String? // file name inside the game's media folder
+    var mediaFile: String?  // file name inside the game's media folder
     var mediaId: String?
     var size: Double?
     var at: Double
     var mine: Bool
-    var status: String // sending | sent | failed | pending | downloading | downloaded | expired
+    var status: String  // sending | sent | failed | pending | downloading | downloaded | expired
     var saved: Bool?
 }
 
@@ -380,8 +380,8 @@ struct PlayerResult: Codable, Identifiable {
     var survivedMs: Double
     var tagsMade: Int
     var stats: PlayerStats
-    var route: [[Double]] // [lat, lng, speed, t]
-    var speedSeries: [[Double]] // [t, speed]
+    var route: [[Double]]  // [lat, lng, speed, t]
+    var speedSeries: [[Double]]  // [t, speed]
 }
 
 struct Award: Codable, Identifiable {

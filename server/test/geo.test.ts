@@ -48,8 +48,15 @@ function rectGame(opts: Record<string, unknown> = {}) {
   let seed = 3;
   const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const g = new GameEngine(clock.now, rng, {
-    shape: 'rectangle', polygon: RECT, center: polygonCentroid(RECT), radiusM: Math.round(equivalentRadiusM(RECT)),
-    headStartMs: 0, durationMs: 30 * 60_000, pingIntervalMs: 60 * 60_000, darkHiderMs: 0, ...opts,
+    shape: 'rectangle',
+    polygon: RECT,
+    center: polygonCentroid(RECT),
+    radiusM: Math.round(equivalentRadiusM(RECT)),
+    headStartMs: 0,
+    durationMs: 30 * 60_000,
+    pingIntervalMs: 60 * 60_000,
+    darkHiderMs: 0,
+    ...opts,
   } as any);
   g.addPlayer('H', 'H', '#0f0');
   g.addPlayer('S', 'S', '#f00');
@@ -80,11 +87,21 @@ test('drawn zones: shrinking scales the shape and reports its polygons', () => {
   const shrink = g.tick().find((e) => e.type === 'zone_shrink');
   assert.ok(shrink && shrink.type === 'zone_shrink' && shrink.pct === 50);
   g.onLocation('H', { ...P(70, 0), acc: 3 });
-  assert.ok(g.onLocation('H', { ...P(70, 0), acc: 3 }).some((e) => e.type === 'oob_start'), '70 m east is outside the half-size rectangle');
+  assert.ok(
+    g.onLocation('H', { ...P(70, 0), acc: 3 }).some((e) => e.type === 'oob_start'),
+    '70 m east is outside the half-size rectangle',
+  );
 });
 
 test('drawn zones: pickups spawn inside the shape', () => {
-  const { g } = rectGame({ powerupsEnabled: true, powerupMode: 'pickups', polygon: L, shape: 'polygon', center: polygonCentroid(L), radiusM: Math.round(equivalentRadiusM(L)) });
+  const { g } = rectGame({
+    powerupsEnabled: true,
+    powerupMode: 'pickups',
+    polygon: L,
+    shape: 'polygon',
+    center: polygonCentroid(L),
+    radiusM: Math.round(equivalentRadiusM(L)),
+  });
   g.tick();
   const spots = g.viewFor('H').powerups!.pickups;
   assert.ok(spots.length >= 2);

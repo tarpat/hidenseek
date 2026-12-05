@@ -54,8 +54,7 @@ final class LocationService: NSObject, @preconcurrency CLLocationManagerDelegate
                 fixManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
                 fixRequest = (id, fixManager, continuation)
                 fixManager.delegate = self
-                if fixManager.authorizationStatus == .notDetermined { fixManager.requestWhenInUseAuthorization() }
-                else { requestFixIfAuthorized(fixManager) }
+                if fixManager.authorizationStatus == .notDetermined { fixManager.requestWhenInUseAuthorization() } else { requestFixIfAuthorized(fixManager) }
             }
         } onCancel: {
             Task { @MainActor [weak self] in

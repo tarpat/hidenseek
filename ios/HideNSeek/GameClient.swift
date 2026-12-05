@@ -1,5 +1,5 @@
-import Foundation
 import CoreLocation
+import Foundation
 import UIKit
 
 struct OOBMarker: Equatable {
@@ -106,7 +106,8 @@ final class GameClient {
     func resumeIfNeeded() {
         guard gameCode == nil else { return }
         guard let s = UserDefaults.standard.dictionary(forKey: Self.sessionKey) as? [String: String],
-              let code = s["code"], let tok = s["token"], let server = s["server"] else {
+            let code = s["code"], let tok = s["token"], let server = s["server"]
+        else {
             liveActivity.end()
             return
         }
@@ -147,9 +148,9 @@ final class GameClient {
 
     func leave(tellServer: Bool = true) {
         let old = task
-        task = nil // the receive loop ignores sockets that aren't current
+        task = nil  // the receive loop ignores sockets that aren't current
         if tellServer, state?.status != "ended", let data = try? JSONSerialization.data(withJSONObject: ["type": "leave"]), let s = String(data: data, encoding: .utf8) {
-            old?.send(.string(s)) { _ in old?.cancel(with: .goingAway, reason: nil) } // close only after it's sent
+            old?.send(.string(s)) { _ in old?.cancel(with: .goingAway, reason: nil) }  // close only after it's sent
         } else {
             old?.cancel(with: .goingAway, reason: nil)
         }
@@ -169,8 +170,18 @@ final class GameClient {
         }
         track.reset()
         trackUploadEnd = 0
-        gameCode = nil; token = nil; myID = nil; state = nil; results = nil; gameOver = false
-        oob = [:]; avatars = [:]; unread = [:]; seenEvents = []; flushing = false; myDistanceM = 0
+        gameCode = nil
+        token = nil
+        myID = nil
+        state = nil
+        results = nil
+        gameOver = false
+        oob = [:]
+        avatars = [:]
+        unread = [:]
+        seenEvents = []
+        flushing = false
+        myDistanceM = 0
         status = "Not connected"
         UserDefaults.standard.removeObject(forKey: Self.sessionKey)
     }
@@ -199,7 +210,9 @@ final class GameClient {
         t.resume()
         if let code = gameCode, let token {
             var m = identity()
-            m["type"] = "rejoin"; m["code"] = code; m["token"] = token
+            m["type"] = "rejoin"
+            m["code"] = code
+            m["token"] = token
             send(m)
         } else {
             var m = identity()
@@ -229,7 +242,7 @@ final class GameClient {
 
     private func scheduleReconnect() {
         guard shouldRun, reconnectTask == nil else { return }
-        if gameCode == nil, retry >= 3 { // a fresh create/join that can't reach the server
+        if gameCode == nil, retry >= 3 {  // a fresh create/join that can't reach the server
             leave(tellServer: false)
             lastError = "Couldn't reach the server. Check the server address in Profile & Settings, and your connection."
             return
@@ -254,15 +267,32 @@ final class GameClient {
     // MARK: Incoming messages
 
     private struct Head: Decodable { let type: String }
-    private struct Joined: Decodable { let code: String; let playerId: String; let token: String; let epoch: Int }
+    private struct Joined: Decodable {
+        let code: String
+        let playerId: String
+        let token: String
+        let epoch: Int
+    }
     private struct AvatarsMsg: Decodable { let avatars: [String: String] }
     private struct EventMsg: Decodable { let event: GameEventMsg }
     private struct ChatMsg: Decodable { let msg: ChatEnvelope }
     private struct IdMsg: Decodable { let id: String }
-    private struct TrackAck: Decodable { let epoch: Int; let count: Int }
-    private struct SnapMsg: Decodable { let version: Int; let blob: String }
-    private struct ResultsMsg: Decodable { let version: Int; let results: Results }
-    private struct ErrorMsg: Decodable { let message: String; let fatal: Bool? }
+    private struct TrackAck: Decodable {
+        let epoch: Int
+        let count: Int
+    }
+    private struct SnapMsg: Decodable {
+        let version: Int
+        let blob: String
+    }
+    private struct ResultsMsg: Decodable {
+        let version: Int
+        let results: Results
+    }
+    private struct ErrorMsg: Decodable {
+        let message: String
+        let fatal: Bool?
+    }
 
     private func receive(_ data: Data) {
         let dec = JSONDecoder()
@@ -315,7 +345,7 @@ final class GameClient {
         location.requestPermission()
         startConnectionTimer()
         resendOutbox()
-        track.sentCount = 0 // the server's ack tells us what it really has (it may have restarted)
+        track.sentCount = 0  // the server's ack tells us what it really has (it may have restarted)
         if gameOver {
             flushTrack()
             send(["type": "get_results"])
@@ -337,7 +367,10 @@ final class GameClient {
     private func sendRestore() {
         guard let code = gameCode, let token else { return }
         var m: [String: Any] = ["type": "restore", "code": code, "token": token]
-        if let s = SnapshotStore.load(code: code) { m["version"] = s.version; m["blob"] = s.blob }
+        if let s = SnapshotStore.load(code: code) {
+            m["version"] = s.version
+            m["blob"] = s.blob
+        }
         if let a = profile?.avatarBase64 { m["avatar"] = a }
         send(m)
     }
@@ -349,7 +382,7 @@ final class GameClient {
         let oldCharges = state?.powerups?.charges
         let enteringGame = state?.status != "active" && s.status == "active"
         state = s
-        if oldRole != nil, oldRole != s.role, s.role == .seeker, oldRole == .hider { /* banner comes from the converted event */ }
+        if oldRole != nil, oldRole != s.role, s.role == .seeker, oldRole == .hider { /* banner comes from the converted event */  }
         if let oldCharges, let charges = s.powerups?.charges, charges > oldCharges, s.status == "active" {
             showBanner(charges - oldCharges == 1 ? "You got a power-up charge! (\(charges) total)" : "You got \(charges - oldCharges) power-up charges! (\(charges) total)")
             Notifier.haptic(.success)
@@ -375,7 +408,8 @@ final class GameClient {
         let returningFromBackground = wasInBackground
         wasInBackground = false
         if returningFromBackground, shouldRun, gameCode != nil,
-           state?.status == "lobby" || task == nil || Date().timeIntervalSince(lastPong) > 35 {
+            state?.status == "lobby" || task == nil || Date().timeIntervalSince(lastPong) > 35
+        {
             connect()
             return
         }
@@ -411,33 +445,16 @@ final class GameClient {
             text = hs > 0 ? "Game on! Hiders have \(Fmt.duration(hs)) to hide." : "Game on!"
             haptic = .success
         case "ping":
-            text = e.seekersOnly == true ? "Pulse: hiders' locations are on the map (hiders weren't told)"
+            text =
+                e.seekersOnly == true
+                ? "Pulse: hiders' locations are on the map (hiders weren't told)"
                 : "Ping #\(e.number ?? e.seq ?? 0): everyone's location is on the map"
         case "powerup":
             guard let power = e.power.flatMap(Power.init(rawValue:)) else { return }
-            let actor = mine ? "You" : who
-            switch power {
-            case .decoy: text = "\(actor) set a decoy for the next ping"
-            case .ghost: text = "\(actor) will be hidden from the next ping"
-            case .radar: text = mine ? "Radar on: seekers are visible for 30 seconds" : "\(who) is using Radar"
-            case .zone_delay:
-                text = "\(actor) delayed the zone shrink by 2 minutes"
-                if let at = e.nextShrinkAt { text! += ". Next shrink in \(Fmt.duration(max(0, at - e.at)))." }
-            case .pulse:
-                text = myRole == .hider ? "\(who) sent a Pulse: seekers just saw where everyone is" : "\(actor) sent a Pulse"
-            case .sense:
-                if let near = e.near {
-                    let result = near ? "a hider is within 150 m" : "no hiders within 150 m"
-                    text = mine ? "Proximity sense: \(result)" : "\(who)'s sense: \(result)"
-                } else {
-                    text = "\(who) used Proximity sense"
-                }
-            case .freeze:
-                text = myRole == .hider ? "\(who) used Freeze! Seekers can see you live for 60 seconds." : "\(actor) used Freeze: hiders are visible for 60 seconds"
-            }
+            text = powerupText(power, e, mine: mine, who: who)
             haptic = (power == .freeze && myRole == .hider) ? .error : .success
         case "pickup_claimed":
-            if mine { return } // the charge banner covers it
+            if mine { return }  // the charge banner covers it
             text = "\(who) grabbed a power-up"
         case "pickups_spawned":
             text = (e.count ?? 1) == 1 ? "A power-up appeared on the map" : "\(e.count ?? 0) power-ups appeared on the map"
@@ -460,7 +477,10 @@ final class GameClient {
             case "dark": text = "\(who) went offline and is now a seeker"
             default: text = "\(who) is now a seeker"
             }
-            if mine { text = "You're now a seeker!"; haptic = .error }
+            if mine {
+                text = "You're now a seeker!"
+                haptic = .error
+            }
         case "zone_shrink":
             if state?.settings.areaShape ?? .circle != .circle, let pct = e.pct {
                 text = "The zone shrank to \(pct)% of its original size. Stay inside!"
@@ -483,8 +503,31 @@ final class GameClient {
         Notifier.haptic(haptic)
         Notifier.post(e.type == "settings_changed" ? "Game settings changed" : "Hide n Seek", text)
         if ["started", "ping", "zone_shrink", "powerup", "oob_start", "converted", "ended", "settings_changed"].contains(e.type) {
-            chat.add(LocalMessage(id: "sys-\(e.id)", channel: "all", senderId: "", senderName: "", kind: "system", body: text, mime: nil, mediaFile: nil,
-                                  mediaId: nil, size: nil, at: e.at, mine: false, status: "sent"))
+            chat.add(
+                LocalMessage(
+                    id: "sys-\(e.id)", channel: "all", senderId: "", senderName: "", kind: "system", body: text, mime: nil, mediaFile: nil,
+                    mediaId: nil, size: nil, at: e.at, mine: false, status: "sent"))
+        }
+    }
+
+    /// Banner text for a power-up use. Everyone is told; only seekers get Proximity sense's answer.
+    private func powerupText(_ power: Power, _ e: GameEventMsg, mine: Bool, who: String) -> String {
+        let actor = mine ? "You" : who
+        switch power {
+        case .decoy: return "\(actor) set a decoy for the next ping"
+        case .ghost: return "\(actor) will be hidden from the next ping"
+        case .radar: return mine ? "Radar on: seekers are visible for 30 seconds" : "\(who) is using Radar"
+        case .zone_delay:
+            let next = e.nextShrinkAt.map { ". Next shrink in \(Fmt.duration(max(0, $0 - e.at)))." } ?? ""
+            return "\(actor) delayed the zone shrink by 2 minutes" + next
+        case .pulse:
+            return myRole == .hider ? "\(who) sent a Pulse: seekers just saw where everyone is" : "\(actor) sent a Pulse"
+        case .sense:
+            guard let near = e.near else { return "\(who) used Proximity sense" }
+            let result = near ? "a hider is within 150 m" : "no hiders within 150 m"
+            return mine ? "Proximity sense: \(result)" : "\(who)'s sense: \(result)"
+        case .freeze:
+            return myRole == .hider ? "\(who) used Freeze! Seekers can see you live for 60 seconds." : "\(actor) used Freeze: hiders are visible for 60 seconds"
         }
     }
 
@@ -521,8 +564,9 @@ final class GameClient {
     func updateSettings(_ settings: GameSettings, from previous: GameSettings) {
         let encoder = JSONEncoder()
         guard let oldData = try? encoder.encode(previous), let data = try? encoder.encode(settings),
-              let old = (try? JSONSerialization.jsonObject(with: oldData)) as? [String: NSObject],
-              let current = (try? JSONSerialization.jsonObject(with: data)) as? [String: NSObject] else { return }
+            let old = (try? JSONSerialization.jsonObject(with: oldData)) as? [String: NSObject],
+            let current = (try? JSONSerialization.jsonObject(with: data)) as? [String: NSObject]
+        else { return }
         let patch = current.filter { key, value in
             !["center", "radiusM", "shape", "polygon"].contains(key) && old[key] != value
         }
@@ -543,8 +587,10 @@ final class GameClient {
         let now = Date()
         guard gameCode != nil, status == "Connected", now.timeIntervalSince(lastSent) >= 5 else { return }
         lastSent = now
-        send(["type": "location", "lat": loc.coordinate.latitude, "lng": loc.coordinate.longitude,
-              "acc": max(0, loc.horizontalAccuracy), "speed": max(0, loc.speed)])
+        send([
+            "type": "location", "lat": loc.coordinate.latitude, "lng": loc.coordinate.longitude,
+            "acc": max(0, loc.horizontalAccuracy), "speed": max(0, loc.speed),
+        ])
     }
 
     private func recordTrack(_ loc: CLLocation) {
@@ -565,7 +611,8 @@ final class GameClient {
 
     private func startGameLocation() {
         guard state?.status == "active", !gameOver, locationTimer == nil,
-              UIApplication.shared.applicationState != .background || location.status == .authorizedAlways else { return }
+            UIApplication.shared.applicationState != .background || location.status == .authorizedAlways
+        else { return }
         location.start()
         // Keepalive: CoreLocation sends nothing while you stand still, so re-send the last fix.
         locationTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -695,8 +742,9 @@ final class GameClient {
     func endpointForGifs() -> Endpoint? { endpoint() }
 
     private func newMessage(channel: String, kind: String, body: String?, mime: String? = nil, file: String? = nil, size: Double? = nil, status: String = "sending") -> LocalMessage {
-        LocalMessage(id: UUID().uuidString, channel: channel, senderId: myID ?? "", senderName: me?.name ?? "Me", kind: kind, body: body, mime: mime,
-                     mediaFile: file, mediaId: nil, size: size, at: serverNow, mine: true, status: status)
+        LocalMessage(
+            id: UUID().uuidString, channel: channel, senderId: myID ?? "", senderName: me?.name ?? "Me", kind: kind, body: body, mime: mime,
+            mediaFile: file, mediaId: nil, size: size, at: serverNow, mine: true, status: status)
     }
 
     func sendText(_ text: String, channel: String) {
@@ -767,11 +815,15 @@ final class GameClient {
     }
 
     private func onChat(_ e: ChatEnvelope) {
-        if chat.has(e.id) { send(["type": "chat_received", "id": e.id]); return }
+        if chat.has(e.id) {
+            send(["type": "chat_received", "id": e.id])
+            return
+        }
         let kind = e.kind
-        var m = LocalMessage(id: e.id, channel: e.channel, senderId: e.senderId, senderName: name(e.senderId), kind: kind, body: e.body, mime: e.mime,
-                             mediaFile: nil, mediaId: e.mediaId, size: e.size, at: e.at, mine: false,
-                             status: (kind == "photo" || kind == "video") ? "pending" : "sent")
+        var m = LocalMessage(
+            id: e.id, channel: e.channel, senderId: e.senderId, senderName: name(e.senderId), kind: kind, body: e.body, mime: e.mime,
+            mediaFile: nil, mediaId: e.mediaId, size: e.size, at: e.at, mine: false,
+            status: (kind == "photo" || kind == "video") ? "pending" : "sent")
         if kind == "photo" || kind == "video" {
             m.mediaFile = "\(e.id).\(MediaTools.ext(forMime: e.mime ?? "", kind: kind))"
         }
@@ -781,7 +833,7 @@ final class GameClient {
             send(["type": "chat_received", "id": e.id])
             Notifier.post(m.senderName, kind == "gif" ? "sent a GIF" : (e.body ?? ""))
         } else if kind == "photo" {
-            download(m) // photos download automatically, videos on tap
+            download(m)  // photos download automatically, videos on tap
             Notifier.post(m.senderName, "sent a photo")
         } else {
             Notifier.post(m.senderName, "sent a video")
