@@ -304,6 +304,7 @@ final class GameClient {
     private func receive(_ data: Data) {
         let dec = JSONDecoder()
         guard let head = try? dec.decode(Head.self, from: data) else { return }
+        lastPong = Date()  // any message from the server shows the connection is alive
         switch head.type {
         case "joined":
             if let m = try? dec.decode(Joined.self, from: data) { onJoined(m) }
@@ -323,8 +324,6 @@ final class GameClient {
             if let m = try? dec.decode(TrackAck.self, from: data) { onTrackAck(m.count) }
         case "snapshot":
             if let m = try? dec.decode(SnapMsg.self, from: data), let code = gameCode { SnapshotStore.save(code: code, version: m.version, blob: m.blob) }
-        case "pong":
-            lastPong = Date()
         case "need_restore":
             sendRestore()
         case "game_over":
@@ -668,9 +667,12 @@ final class GameClient {
         connectionTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.send(["type": "ping"])
-                if Date().timeIntervalSince(self.lastPong) > 35, self.shouldRun, self.status == "Connected" {
+                // The server's own messages count as liveness; only ping when it has been quiet for 20 s.
+                let silence = Date().timeIntervalSince(self.lastPong)
+                if silence > 35, self.shouldRun, self.status == "Connected" {
                     self.scheduleReconnect()
+                } else if silence >= 20 {
+                    self.send(["type": "ping"])
                 }
                 let now = Date()
                 if self.state?.status == "active", !self.gameOver, now.timeIntervalSince(self.lastTrackCheckpoint) >= 30 {

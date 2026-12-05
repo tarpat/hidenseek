@@ -398,7 +398,7 @@ The root view picks the screen from the game state: Home (no game), a connecting
 
 - The session (code, token, server, player id) is saved so killing the app and reopening it rejoins the game.
 - Reconnect uses exponential backoff (up to 15 s). A fresh create or join that can't reach the server gives up after 3 tries with a clear message.
-- A 10-second timer sends `ping`. If no `pong` arrives for 35 seconds the app drops the socket and reconnects, which catches half-dead connections iOS doesn't report.
+- Any message from the server counts as a sign of life. A 10-second timer sends `ping` only when nothing has arrived for 20 seconds; if nothing arrives for 35 seconds the app drops the socket and reconnects, which catches half-dead connections iOS doesn't report.
 - Countdowns are computed from server timestamps and a measured clock offset, never from local timers alone.
 
 ### 5.5 Local storage
