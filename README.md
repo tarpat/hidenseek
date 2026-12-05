@@ -41,6 +41,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 ## Features
 
 **Game**
+- A **Rules** page on the Home screen (below Past games) explains how to play in short, skimmable cards
 - Join codes, share links, and automatic rejoin if the app crashes or loses signal
 - Manual or random role assignment, plus a leader who can instead act as a referee who sees everyone
 - Play area as a circle, a rectangle, or a custom boundary drawn on the map, with live out-of-bounds handling that tolerates GPS noise. See [Play areas and the shrinking zone](#play-areas-and-the-shrinking-zone).
@@ -58,7 +59,8 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Imperial or metric units
 
 **Chat**
-- Three channels: Everyone, Seekers only, and Hiders only. A tagged hider loses access to the hiders' channel.
+- Three channels: Everyone, Seekers only, and Hiders only, shown as pills with unread counts. A tagged hider loses access to the hiders' channel.
+- A messaging-app layout: gradient bubbles for your messages, grouped messages with the sender's photo, time separators, big emoji-only messages, and a rounded composer whose photo and GIF buttons turn into **Send** while you type
 - Text, photos, videos and GIFs (GIFs come from GIPHY)
 - Photos and videos are sent **losslessly**, with no resizing or recompression. The only change is that location metadata is stripped without re-encoding, so a photo can't give away a hiding spot.
 - At the end of a game the app offers to save everyone's photos and videos (not GIFs) to your Photos library, or you can turn on automatic saving
@@ -333,6 +335,7 @@ hidenseek/
         ├── PlayAreaView.swift         Play-area editor: circle, rectangle, or drawn boundary
         ├── DrawMapView.swift          Map for drawing a boundary: one finger draws, two fingers move and zoom
         ├── PowerupsView.swift         Power-ups settings page, in-game power-up sheet, status labels
+        ├── RulesView.swift            How-to-play guide on the Home screen
         ├── LocationService.swift     Gameplay tracking and one-time map location
         ├── Media.swift               Lossless photo/video handling, uploads, Photos saving
         └── ProfileStore / ChatStore / Storage   On-device storage

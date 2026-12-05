@@ -34,11 +34,12 @@ A tagged hider becomes a seeker. There is no elimination, so nobody sits out.
 ### 1.2 Flow of a game
 
 1. A player creates a game and gets a **6-character code** (alphabet without `0 O 1 I L`) and an invite link `hidenseek://join/CODE`. Others join with it. No sign-in.
-2. In the **lobby** the leader assigns roles (manually or randomly), sets the play area, and tunes the rules. A game can't start until everyone has a role and there's at least one hider and one seeker.
+2. In the **lobby** the leader assigns roles (manually or randomly), sets the play area (circle, rectangle or finger-drawn shape), and tunes the rules, including the optional shrinking zone and power-ups. A game can't start until everyone has a role and there's at least one hider and one seeker.
 3. **Head start** (5 minutes by default): hiders hide, seekers wait. Tagging is disabled.
 4. The **hunt** (30 minutes by default) starts when the head start ends. The total game is head start plus hunt, 35 minutes with defaults.
 5. **Pings:** the first fires when the head start ends, then one every 5 minutes. At every ping, **everyone receives everyone's position** as of that moment. With defaults that is at 5, 10, 15, 20, 25 and 30 minutes, and the game ends at 35. If the head start is 0, the first ping fires after one interval.
 6. A seeker who catches a hider in person taps **Tag**. There is no location or proximity check. Hiders may also tag themselves ("I'm out"), and the leader can force a hider to become a seeker.
+   - If enabled, the **zone shrinks** on a schedule during the hunt (section 1.4), and players can spend charges on **power-ups** (section 1.8).
 7. The game ends when **every hider is tagged** (seekers win) or **time runs out** with at least one hider free (hiders win), or the leader ends it.
 8. A **results** screen shows routes, stats and awards. The server then deletes the game.
 
@@ -50,19 +51,44 @@ A tagged hider becomes a seeker. There is no elimination, so nobody sits out.
 | Hider | Hiders (self and teammates), plus seekers if the leader enables it | Everyone, as of that moment |
 | Referee | Everyone | n/a |
 
+Power-ups can change this for a moment: **Radar** shows one hider the seekers live for 30 s, **Freeze** shows every seeker the hiders live for 60 s, **Pulse** is an extra ping only seekers receive, and **Ghost** or **Decoy** hide or move one hider in the next ping seekers receive (section 1.8).
+
 A player converted to a seeker gets the seeker view only from then on. Their hiders-channel chat history is hidden until the game ends. After the game ends, everyone's live data and full routes are visible to everyone.
 
 Players can see their own speed and, if enabled, their teammates' speeds. When hiders can see seekers live, they can also see seekers' speeds. The server shares all speeds with referees during the game and with everyone after the game ends.
 
 ### 1.4 Play area (geofence)
 
-A circle: center and radius (10 m to 50 km on the server; the app's slider offers 50 m to 3 km). It can be moved or resized during the game.
+The leader chooses one of three shapes, and can change it during the game:
 
-- A player counts as **outside** only after **two consecutive** samples where `distance − accuracy > radius`, so GPS noise near the edge doesn't cause false alarms.
+| Shape | How it's set | Stored as |
+|---|---|---|
+| **Circle** | Tap the center, drag a slider for the radius | Center and radius (10 m to 50 km on the server; the slider offers 50 m to 3 km) |
+| **Rectangle** | Tap two opposite corners, then drag a corner to resize or the middle handle to move it. North-up | 4 corners |
+| **Drawn** | Trace the outline with one finger. Two fingers move the map and pinch zooms. The stroke is simplified (Ramer–Douglas–Peucker) to at most 50 corners and closes itself | Up to 50 corners |
+
+For rectangles and drawn shapes the server checks the outline (3–50 points, edges don't cross, equivalent radius 10 m to 50 km), then stores its **area centroid** as `center` and the **radius of a circle with the same area** as `radiusM`, so code that needs a center or size works for every shape. Circles apply as the leader edits. Rectangles and drawn shapes apply when the leader taps **Save area**, so players don't get an alert for every tap or stroke.
+
+- Inside/outside uses the **signed distance to the edge** (negative inside): `distance − radius` for a circle, and the distance to the nearest edge for a polygon, computed on a flat local projection.
+- A player counts as **outside** only after **two consecutive** samples where `edge distance − accuracy > 0`, so GPS noise near the edge doesn't cause false alarms.
 - When that happens, **everyone gets an alert with that player's current location**.
 - **Hiders** then have a grace period (60 s by default) to come back. If they do, the alert is cleared. If not, they become seekers.
 - **Seekers** get the alert and warning only. They are never converted. The leader can turn seeker warnings off.
-- If no center is set, the geofence is simply off.
+- If no area is set, the geofence is simply off.
+
+**Shrinking zone** (optional, off by default). The zone shrinks in steps during the hunt:
+
+| Setting | Default | Range |
+|---|---|---|
+| First shrink after (from the end of the head start) | 10 min | 0–6 h |
+| Shrink every | 5 min | 30 s–1 h |
+| Each shrink removes | 25% of the radius | 1–90% on the server, 5–75% in the app |
+| Smallest zone | 50 m radius | 10 m–50 km on the server, 10–1000 m in the app |
+
+- Size after *k* shrinks is `max(min(minRadius, radius), round(radius × (1 − pct)^k))`. A circle keeps its center. A rectangle or drawn shape is **scaled toward its centroid**, keeping its outline, by `size_k / radius`.
+- The current step is a **pure function of time and settings** (plus any Zone delay power-ups), not stored state. Pausing (timers shift on resume), restoring from a snapshot, and changing settings mid-game therefore stay consistent. Steps missed while the server was down arrive as one `zone_shrink` event. No shrink happens after the hunt ends, and none once the minimum is reached.
+- Every `state` carries `zone {step, radiusM, nextRadiusM, nextShrinkAt, polygon, nextPolygon}`. The app draws the next zone as a dashed red outline with a countdown, and the results map shows the final zone.
+- Players left outside get the normal out-of-bounds alert and grace period on their next location report (within about 15–20 s even when standing still).
 
 ### 1.5 Offline hiders
 
@@ -87,7 +113,9 @@ All editable before and during the game. The server clamps values to sane ranges
 | Show teammates' speed | on | |
 | Chat / photos and videos | on / on | |
 | End-of-game awards | on | |
-| Play area center and radius | unset / 500 m | Set from a map |
+| Play area | unset (circle, 500 m) | Circle, rectangle or drawn shape (section 1.4) |
+| Shrinking zone | off | First shrink 10 min, every 5 min, −25%, min 50 m (section 1.4) |
+| Power-ups | off | All 7 allowed, starting charges mode, 2 charges (section 1.8). Set on a separate **Power-ups** page |
 
 Timing values use hours, minutes, and seconds wheels. Other connected players receive a notification when the leader changes a rule or the play area.
 
@@ -105,6 +133,29 @@ Samples are cleaned before any stat is computed:
 
 Per-player stats: total distance (split into hider and seeker distance for converted players), top speed, average moving speed, moving versus still time, time survived (hiders), tags made, and a downsampled speed-over-time series. Awards: Fastest, Marathoner (farthest), Statue (least movement among hiders), Last one standing, Top tagger.
 
+### 1.8 Power-ups
+
+Optional and off by default. The leader turns them on and chooses which are allowed on a **Game rules → Power-ups** page.
+
+| Power-up | Team | Effect |
+|---|---|---|
+| Decoy | Hiders | In the next ping seekers receive, this hider appears 50–120 m from their real spot (kept inside the zone when possible) |
+| Ghost | Hiders | Left out of the next ping seekers receive. Once per game |
+| Radar | Hiders | See every seeker live for 30 s |
+| Zone delay | Hiders | Push the next shrink, and every later one, back 2 min. Needs a shrink to be coming |
+| Pulse | Seekers | An immediate ping that only seekers (and referees) receive |
+| Proximity sense | Seekers | Is any hider within 150 m of you? |
+| Freeze | Seekers | Every hider is visible live to seekers for 60 s. One at a time |
+
+**Rules for every power-up:** usable only during the hunt (not the head start, not while paused), only by the right team, only if allowed. Each use costs **one charge**, and a player waits **1 minute** between uses. Ghost and Decoy can't both be armed at once. Converting a hider clears their armed Ghost or Decoy and their Radar. Charges are kept after conversion.
+
+**Charges**, by the leader's choice of mode:
+- **Starting charges:** everyone gets 1–10 (default 2) at the start. Late joiners and a mid-game switch to this mode top players up to that number.
+- **Earned:** a seeker gets one per tag. Every hider still free at a scheduled hunt ping gets one.
+- **Map pickups** (needs a play area): during the hunt the server keeps 2–6 spots inside the zone (about one per 3 players), spawning a new one every 2 minutes. Spots are placed away from the edge (inside 85% of a circle's radius, or up to 15 m in from a polygon's edge). Walking within **20 m** (allowing up to 10 m of GPS error) claims one charge. Spots the shrinking zone closes over disappear.
+
+**Who is told.** Every use is announced to **everyone** with a `powerup` event (banner and chat line). Two results stay with seekers: the Pulse ping itself is sent only to seekers and referees, and only seekers and referees receive Proximity sense's `near` answer.
+
 ---
 
 ## 2. Requirements and status
@@ -114,7 +165,10 @@ Per-player stats: total distance (split into hider and seeker distance for conve
 | Identity | No sign-in. Name, color, photo stored on the phone only. Per-game secret token allows rejoining as the same player | Built |
 | Joining | Codes, share links, rejoin after crash or signal loss, soft cap of 50 players | Built |
 | Roles | Manual, random, referee, leader hand-over | Built |
-| Play area | Circle, live edit, noise-tolerant out-of-bounds flow | Built |
+| Play area | Circle, rectangle (drag to adjust) or finger-drawn shape, live edit, noise-tolerant out-of-bounds flow | Built |
+| Shrinking zone | Optional, adjustable schedule, works for every shape | Built |
+| Power-ups | 7 power-ups, leader picks which, 3 charge modes, server-enforced | Built |
+| Rules page | How-to-play guide on the Home screen | Built |
 | Timing | Head start, pings to everyone, pause/resume, manual ping, configurable | Built |
 | Visibility | Enforced per player on the server | Built |
 | Tagging | Seeker tag, hider self-tag, leader override | Built |
@@ -124,6 +178,7 @@ Per-player stats: total distance (split into hider and seeker distance for conve
 | Media | Lossless, GPS stripped, no app-side size limit, save to Photos at the end | Built |
 | Resilience | Restart recovery from encrypted snapshots held on the phones | Built |
 | Settings page | Units (mph/km/h), auto-save media, profile, server address | Built |
+| Code quality | ESLint + Prettier (server), SwiftLint + swift-format (app), GitHub Actions CI, deploys only after CI passes | Built |
 | Past games | Saved on-device, deletable | Built |
 | Notifications | Local notifications and haptics for pings, tags, out-of-bounds, chat | Built |
 | Replay scrubber | Animated playback of a finished game | Not built (routes are kept at full resolution so it can be added) |
@@ -149,7 +204,8 @@ Per-player stats: total distance (split into hider and seeker distance for conve
 │                                                                   │
 │  app.ts     WebSocket commands · HTTP endpoints · timers          │
 │  room.ts    a game room: members, chat/media relay, snapshots     │
-│  engine.ts  pure rules: roles, pings, geofence, tags, visibility  │
+│  engine.ts  pure rules: roles, pings, zone, power-ups, visibility │
+│  geo.ts     polygon geometry for rectangles and drawn areas       │
 │  stats.ts   route cleaning, stats, simplification, awards         │
 └───────────────────────────────────────────────────────────────────┘
         External: GIPHY API (via the server) · Apple MapKit (free)
@@ -175,7 +231,8 @@ A game with roles, hidden information, timers, and per-player filtered views fit
 
 | File | Responsibility |
 |---|---|
-| `src/engine.ts` | `GameEngine`: players, roles, settings, head start, pings, geofence, tagging, pause, win conditions, visibility (`viewFor`), serialization for snapshots |
+| `src/engine.ts` | `GameEngine`: players, roles, settings, head start, pings, play area and shrinking zone, power-ups and pickups, tagging, pause, win conditions, visibility (`viewFor`), serialization for snapshots |
+| `src/geo.ts` | Polygon helpers on a flat local projection: area, centroid, equivalent radius, scaling, signed distance to the edge, self-intersection, and validating a client-drawn outline |
 | `src/room.ts` | `Room` (members, sockets, chat and media relay), `Registry` (create, find, restore, sweep), snapshot encryption |
 | `src/app.ts` | WebSocket message handling, HTTP routes, the 1-second tick loop, results timing, restore handling, rate limiting |
 | `src/stats.ts` | Route cleaning, per-player stats, route simplification, speed series, awards, the results payload |
@@ -186,10 +243,12 @@ A game with roles, hidden information, timers, and per-player filtered views fit
 `GameEngine` holds the game status (`lobby`, `active`, `ended`), settings, players, pings, and an event log. Key behaviors:
 
 - `start()` requires a hider, a seeker, and no unassigned players. It computes `huntStartsAt = start + headStart` and `endsAt = huntStartsAt + duration`.
-- `tick()` (about once per second) converts hiders past their out-of-bounds grace, converts offline hiders, fires a ping when due, and checks win conditions. If it's late (for example after a restart), missed pings collapse into one.
-- `onLocation()` stores the position and applies the geofence rules.
+- `tick()` (about once per second) converts hiders past their out-of-bounds grace, converts offline hiders, announces a zone shrink when one is due, fires a ping when due (and hands out earned charges), keeps map pickups topped up, and checks win conditions. If it's late (for example after a restart), missed pings and missed shrinks each collapse into one.
+- `onLocation()` stores the position, claims any pickup within reach, and applies the geofence rules against the current zone.
+- `usePowerup(playerId, power)` checks the rules in section 1.8, applies the effect, spends the charge, and returns the `powerup` event (plus the Pulse ping).
+- `zone()` / `zoneEdgeDistM()` compute the current and next zone and a point's signed distance to its edge for any shape.
 - `viewFor(playerId)` is the only way game data reaches a client (section 4.4).
-- `toJSON()` / `fromJSON()` serialize the game for snapshots. `resetTimersAfterRestore()` restarts the dark-hider and out-of-bounds timers.
+- `toJSON()` / `fromJSON()` serialize the game for snapshots, including zone delays, Freeze, pickups and each player's charges and armed power-ups. `resetTimersAfterRestore()` restarts the dark-hider and out-of-bounds timers.
 
 ### 4.3 Protocol
 
@@ -205,7 +264,9 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | `location {lat, lng, acc, speed}` | Live position and speed, at most once every 5 s, with cached fixes resent after about 15–20 s while idle |
 | `track_batch {from, points}` | Route history starting at point index `from`. The server replies `track_ack {epoch, count}` |
 | `track_done` | The phone has uploaded its full route after the game ended |
-| `set_role`, `assign_random`, `update_settings`, `set_geofence` | Leader only |
+| `set_role`, `assign_random`, `update_settings` | Leader only |
+| `set_geofence {shape: "circle", lat, lng, radius}` or `{shape: "rectangle" \| "polygon", points}` | Leader only. Outlines are validated and the server works out their center and size |
+| `use_powerup {power}` | Use a power-up (section 1.8) |
 | `start`, `end`, `pause`, `resume`, `manual_ping`, `force_seeker`, `kick` | Leader only |
 | `tag {hiderId}`, `self_tag` | Tagging |
 | `chat {id, channel, kind, body, mediaId, mime, size}`, `chat_received {id}` | Send a message and acknowledge one |
@@ -216,8 +277,8 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | Message | Purpose |
 |---|---|
 | `joined {code, playerId, token, epoch}` | Entry confirmed |
-| `state` | The player's filtered view of the game (section 4.4), sent immediately on structural changes and at most every 2 s for live positions |
-| `event` | Game lifecycle, pings, conversions, boundary events, and settings changes. Settings changes go to the other players |
+| `state` | The player's filtered view of the game (section 4.4): includes `zone` and, when power-ups are on, `powerups {charges, cooldownUntil, ghostUsed, ghostPending, decoyPending, radarUntil, freezeUntil, pickups}`. Sent immediately on structural changes and at most every 2 s for live positions |
+| `event` | Game lifecycle, pings, conversions, boundary events, zone shrinks, power-up uses, pickups, and settings changes. Settings changes go to the other players. An event with an `audience` (a Pulse ping) goes only to that team and referees |
 | `avatars` | Map of player id to small photo |
 | `chat`, `chat_ack` | An incoming message, and confirmation that the server took yours |
 | `track_ack` | How many route points the server holds for you |
@@ -240,7 +301,8 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 Every outgoing game payload is built by `viewFor(playerId)`:
 
 - **Between pings:** a hider receives live hider positions and can optionally receive live seeker positions. A seeker receives live seeker positions according to the seeker visibility setting. A referee receives everyone.
-- **At a ping:** one ping carrying everyone's position goes to everyone.
+- **At a ping:** one ping carrying everyone's position goes to everyone, filtered per viewer: seekers don't receive a Ghosted hider at all, and receive a Decoyed hider's fake spot instead of the real one. Hiders, referees and the results see the truth. A Pulse ping is stored as seekers-only and never sent to hiders.
+- **Power-up effects:** Radar adds seekers to one hider's live view, Freeze adds hiders to every seeker's live view, each until its end time. Only seekers and referees receive Proximity sense's answer.
 - **Speed** is visible for yourself, optionally teammates, and seekers shared with hiders between pings. The server sends all speeds to referees and to all players when the game ends.
 - **Roster and counts** (names, roles, hiders left) go to everyone.
 - After a role change, the player's next `state` reflects their new role at once.
@@ -303,6 +365,9 @@ If every phone is closed during the restart, nothing can restore the game. For a
 | `LocationService.swift` | CoreLocation with background updates |
 | `Models.swift` | Codable types matching the server's JSON, plus formatting |
 | `HomeView`, `LobbyView`, `GameView`, `ChatView`, `ResultsView` | Screens |
+| `PlayAreaView`, `DrawMapView` | Play-area editor; `DrawMapView` wraps `MKMapView` so one finger draws while two fingers move the map (SwiftUI's `Map` can't tell them apart) |
+| `PowerupsView` | Power-ups settings page, the in-game power-up sheet, and status labels |
+| `RulesView` | How-to-play guide |
 | `Media.swift` | Lossless photo and video preparation, uploads and downloads, Photos saving, camera, GIF display, notifications |
 | `ProfileStore`, `ChatStore`, `Storage` | On-device storage |
 
@@ -312,10 +377,11 @@ The app uses SwiftUI with the iOS 17 `@Observable` model. `GameClient` is the si
 
 The root view picks the screen from the game state: Home (no game), a connecting screen, Lobby, Game, or Results.
 
-- **Home:** profile, create or join, past games, profile and settings.
-- **Lobby:** join code and share, roster, role assignment, random roles, rules, play area, start.
-- **Game:** full-screen map with the play-area circle, live teammates, last-ping positions of everyone else, out-of-bounds markers, a HUD (role, countdown, next ping, hiders left, your speed and distance), Tag or "I'm out", chat, roster, and a leader menu.
-- **Chat:** channel tabs for the channels you may see, composer with photo/video, camera and GIF, unread badges.
+- **Home:** profile, create or join, past games, **rules** (a how-to-play guide of short cards), profile and settings.
+- **Lobby:** join code and an icon-only share button, roster, role assignment, random roles, game rules (with Shrinking zone and a Power-ups page), play area, start.
+- **Game:** full-screen map with the play area (and the next zone, dashed), live teammates, last-ping positions of everyone else, out-of-bounds markers, power-up spots, a HUD (role, countdown, next ping, next shrink, hiders left, your speed and distance), labels for active power-up effects, Tag or "I'm out", a ⚡ power-up button with your charge count, chat, roster, and a leader menu.
+- **Chat:** messaging-app layout: channel pills with unread badges, gradient bubbles for your messages and grey for others, consecutive messages grouped with the sender's avatar on the last one, time separators after 10-minute gaps, large emoji-only messages, and a rounded composer (camera, photo library and GIF buttons that turn into **Send** while typing).
+- **Confirmation dialogs** are attached to the button that opens them, because iOS 26+ shows them as popovers pointing at that view.
 - **Results:** winner, media-save prompt, awards, and three tabs (routes map, stats, speed chart).
 
 ### 5.3 Location and background operation
@@ -375,8 +441,10 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 | Server | Render free web service, Node 22, blueprint in `render.yaml` | $0 |
 | Maps | Apple MapKit | $0 |
 | GIFs | GIPHY API (free beta key) through the server | $0 |
-| Code | GitHub | $0 |
+| Code and CI | GitHub and GitHub Actions | $0 |
 | App distribution | Sideloading with each friend's own free Apple ID | $0 |
+
+**Deploys.** `render.yaml` sets `autoDeployTrigger: checksPass`: Render deploys a commit on `main` only after its GitHub Actions checks pass (section 8).
 
 **Render free-tier behavior to design around** (verify current terms):
 - The service sleeps after about 15 minutes without traffic and takes up to a minute to wake. The app calls `/health` when opened to wake it early.
@@ -408,10 +476,15 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 
 ## 8. Testing and verification
 
-**Automated (26 tests, `npm test`)**
-- Rules engine (16): validation to start, the 35-minute timeline and ping times, pings carrying everyone, visibility between and at pings, a tagged hider's view, tagging rules and win condition, out-of-bounds with GPS noise and grace, seekers never converted, offline hiders, late pings after a restart, settings changes mid-game, random roles, referee view, nothing mutable after the end.
+**Automated (51 tests, `npm test`)**
+- Rules engine (32): validation to start, the 35-minute timeline and ping times, pings carrying everyone, visibility between and at pings, a tagged hider's view, tagging rules and win condition, out-of-bounds with GPS noise and grace, seekers never converted, offline hiders, late pings after a restart, settings changes mid-game, random roles, referee view, nothing mutable after the end; the shrinking zone (schedule, minimum, pause, collapse of missed steps, snapshot round trip, clamping); and every power-up, role and charge gating, cooldown, all three charge modes, and snapshot round trips.
+- Geometry and drawn areas (6): polygon area, centroid, signed distance, scaling, validation (too few points, too small, self-crossing); out-of-bounds, shrinking and pickups on rectangles and drawn shapes.
 - Stats (7): distance and speed, glitch and accuracy filtering, jitter, hider/seeker distance split, route simplification, downsampling.
-- End to end over real WebSockets and HTTP covered by four tests. Coverage includes the full game flow, lobby behavior, leader settings notifications and optional live seeker visibility, and restart recovery.
+- End to end over real WebSockets and HTTP (6): the full game flow, lobby behavior, leader settings notifications and optional live seeker visibility, restart recovery, power-up announcements (Pulse pings and Sense answers kept to seekers), and setting rectangle and drawn play areas.
+
+**Lint, format and CI.** The server uses ESLint (typescript-eslint recommended) and Prettier. The app uses SwiftLint and swift-format, configured to the code's existing style. GitHub Actions runs two workflows on pull requests and pushes to `main`, each only when its folder changes:
+- `Server`: typecheck, ESLint, Prettier check, tests and a production build on Node 22.
+- `iOS`: SwiftLint (strict), swift-format check, and an unsigned simulator build with XcodeGen and `xcodebuild`. GitHub's runners have Xcode 26.6, so the Live Activity's one iOS 27-only check is compiled only on Xcode 27 or later (`#if compiler(>=6.4)`).
 
 **Also verified**
 - The server builds and runs in production mode.
@@ -419,7 +492,7 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - The app's Swift models decode real server messages from a played game.
 - The app ran on a real iPhone against a local server, and the Render deployment answered its health check. A full multi-phone game on Render has not been played yet.
 
-**Not covered by automation:** the SwiftUI screens themselves, background location with the screen locked, the camera, Photos saving, GIF search, Render's free-tier behavior over time, and the sideloading flow on friends' phones. Check these on real devices.
+**Not covered by automation:** the SwiftUI screens themselves (including finger drawing, dragging the rectangle, and the chat layout), background location with the screen locked, the camera, Photos saving, GIF search, Render's free-tier behavior over time, and the sideloading flow on friends' phones. Check these on real devices.
 
 ---
 
@@ -450,6 +523,14 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 | Custom URL scheme for invites | Universal links need a paid account | Universal links |
 | mph by default, km/h optional | The group's preference | |
 | Static routes map, no replay (yet) | Enough for v1 | Animated replay |
+| Zone shrink computed from time and settings | Pause, restore and mid-game edits stay consistent with no extra state | Storing the current radius and mutating it each step |
+| Drawn shapes shrink toward their area centroid | Keeps the outline the leader drew | Insetting the edges (changes the shape, can collapse thin parts) |
+| Drawn areas are stored with a centroid and equivalent radius | Size-based settings (shrink %, minimum) and code that needs a center work for every shape | Separate settings per shape |
+| Finger drawing uses `MKMapView`, not SwiftUI `Map` | Needs one finger to draw and two to move the map; SwiftUI's `Map` can't separate them | Tapping each corner (the first version) |
+| Every power-up use is announced to everyone | The group wanted everyone to know when one is used | Secret power-ups announced only to the user's team (the first version) |
+| Power-up effects applied on the server | A modified app can't fake a use or read a Ghosted/Decoyed position | Client-side effects |
+| One charge pool per player and a 1-minute cooldown | Simple to explain; stops spamming | Separate charges per power-up |
+| Deploy only after CI passes | A broken commit on `main` can't reach players | Deploying every commit |
 | Auto-save media is an optional setting, off by default | Asking first avoids filling the Photos library | Always auto-save |
 | Bundle ID `com.tarunpatanjali.hidenseek` | Chosen by the owner | |
 
@@ -460,6 +541,9 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - Dark-hider conversion was added after the loophole was found.
 - The route upload protocol changed from numbered batches to index-based batches.
 - In-app video recording uses iOS's high-quality setting instead of an explicit 1080p, which the simple camera API doesn't offer.
+- Power-ups started as partly secret (Ghost, Decoy, Radar, Pulse and Sense told only the user's team). They are now announced to everyone.
+- The drawn play area started as tap-each-corner. It is now drawn with a finger.
+- The rectangle started as tap-two-corners only. Its corners and position can now be dragged.
 
 ---
 
@@ -474,15 +558,19 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - The GIPHY beta key has a low hourly limit.
 - A file over 150 MB can't be relayed by the free server.
 - A modified app could still hold a legitimately received hider chat history after being converted. This is hidden by the UI only, and accepted among friends.
+- A drawn shape is shrunk toward its area centroid. For an unusual shape like a crescent, the centroid can sit outside the shape, so the shrunken copy can drift partly outside the original outline.
+- The zone keeps the same center as it shrinks. It doesn't move between shrinks.
 
 **Assumptions to confirm over time**
 - Render keeps an active game's instance awake, and its free-tier limits (bandwidth, sleep, restarts) hold up.
 - Background location reliably keeps reporting with the screen locked for a full game, including on a friend's older iPhone.
 - The sideloading flow (SideStore or AltStore) works smoothly for friends, including the weekly refresh.
 - GPS accuracy and the out-of-bounds noise rule behave well near buildings and trees.
+- The 20 m pickup radius and spot placement feel right outdoors, and power-up balance (charges, cooldown, durations) is fun in practice.
 
 **Possible future work**
 - Animated replay of a finished game.
 - Letting players choose their own role in the lobby.
-- Polygon play areas and spectators. (Power-ups and a shrinking zone have since been built; see the README.)
+- Spectators.
+- Moving the zone's center between shrinks.
 - Push notifications and TestFlight, if a paid Apple account is ever bought.
