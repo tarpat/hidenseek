@@ -306,7 +306,7 @@ Every outgoing game payload is built by `viewFor(playerId)`:
 - **Speed** is visible for yourself, optionally teammates, and seekers shared with hiders between pings. The server sends all speeds to referees and to all players when the game ends.
 - **Roster and counts** (names, roles, hiders left) go to everyone.
 - After a role change, the player's next `state` reflects their new role at once.
-- **Chat** is routed by the recipient's current role. A hider-channel message is never sent to a seeker.
+- **Chat** is routed by the recipient's current role. A hider-channel message is never sent to a seeker. A converted hider can't post to or download from the hiders channel (including photos and videos posted before they were tagged), and receives and posts seeker-channel messages from then on.
 - **Routes and stats** are sent to everyone only after the game ends.
 
 If the app never receives the other team's coordinates, a modified client can't leak them.

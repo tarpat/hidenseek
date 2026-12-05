@@ -382,7 +382,10 @@ final class GameClient {
         let oldCharges = state?.powerups?.charges
         let enteringGame = state?.status != "active" && s.status == "active"
         state = s
-        if oldRole != nil, oldRole != s.role, s.role == .seeker, oldRole == .hider { /* banner comes from the converted event */  }
+        if oldRole != s.role {
+            // A converted hider loses the hiders channel: drop its unread count so the badge doesn't stick.
+            for c in unread.keys where !visibleChannels.contains(c) { unread[c] = nil }
+        }
         if let oldCharges, let charges = s.powerups?.charges, charges > oldCharges, s.status == "active" {
             showBanner(charges - oldCharges == 1 ? "You got a power-up charge! (\(charges) total)" : "You got \(charges - oldCharges) power-up charges! (\(charges) total)")
             Notifier.haptic(.success)

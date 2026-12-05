@@ -50,6 +50,7 @@ interface StoredMedia {
   mime: string;
   owner: string;
   pending: Set<string> | null; // null until the chat message that references it is sent
+  channel?: Channel; // set with `pending`
   expires: number;
 }
 
@@ -141,6 +142,7 @@ export class Room {
       const m = this.media.get(env.mediaId);
       if (!m || m.owner !== env.senderId) return { ok: false, error: 'media not found' };
       m.pending = new Set(pending);
+      m.channel = env.channel;
       m.expires = this.now() + MEDIA_TTL_MS;
     }
     const ttl = env.mediaId ? MEDIA_TTL_MS : TEXT_TTL_MS;
@@ -183,10 +185,16 @@ export class Room {
     return id;
   }
 
-  /** Returns the media only to a recipient who is still waiting for it. */
+  /**
+   * Returns the media only to a recipient who is still waiting for it and may still read its
+   * channel: a hider converted to a seeker can't download hider-channel photos and videos
+   * that were posted before the conversion.
+   */
   getMedia(mediaId: string, playerId: string): StoredMedia | undefined {
     const m = this.media.get(mediaId);
     if (!m || !m.pending || !m.pending.has(playerId)) return undefined;
+    const role = this.engine.players.get(playerId)?.role;
+    if (!role || !m.channel || !canRead(role, m.channel)) return undefined;
     return m;
   }
 
@@ -199,6 +207,17 @@ export class Room {
 
   sweepRelay(): void {
     const t = this.now();
+    // Players whose role changed no longer wait for messages from channels they've lost.
+    for (const [id, q] of this.queue) {
+      for (const pid of q.pending) {
+        const role = this.engine.players.get(pid)?.role;
+        if (!role || !canRead(role, q.env.channel)) {
+          q.pending.delete(pid);
+          if (q.env.mediaId) this.media.get(q.env.mediaId)?.pending?.delete(pid);
+        }
+      }
+      this.cleanupIfDelivered(id);
+    }
     for (const [id, q] of this.queue)
       if (t >= q.expires) {
         this.queue.delete(id);

@@ -239,6 +239,13 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     await until(() => H2.msgs.filter((m) => m.type === 'track_ack').pop().count === 50, 2000, 'overlap ack');
     S1.send({ type: 'track_batch', from: 0, points: pts(20, base) });
 
+    // a hider-channel photo H1 hasn't downloaded yet
+    const hup = await fetch(`http://localhost:${port}/media`, { method: 'POST', headers: { ...H2.headers(), 'content-type': 'image/jpeg' }, body: bytes });
+    const hiderMedia = ((await hup.json()) as any).mediaId;
+    H2.send({ type: 'chat', id: 'hm', channel: 'hiders', kind: 'photo', mediaId: hiderMedia, mime: 'image/jpeg', size: bytes.length });
+    await until(() => H1.chats.some((c) => c.id === 'hm'), 2000, 'hider photo envelope');
+    const getHiderMedia = () => fetch(`http://localhost:${port}/media/${hiderMedia}`, { headers: H1.headers() });
+
     // tag during hunt
     await until(() => Date.now() - H1.state.timing.startsAt > 900, 2000, 'head start over');
     S1.send({ type: 'tag', hiderId: H1.id });
@@ -251,6 +258,13 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     H2.send({ type: 'chat', id: 'h1', channel: 'hiders', kind: 'text', body: 'psst' });
     await sleep(150);
     assert.ok(!H1.chats.some((c) => c.id === 'h1'), 'converted player no longer receives hider chat');
+    assert.equal((await getHiderMedia()).status, 404, 'converted player cannot download hider media posted before the tag');
+    await H1.expectError(() => H1.send({ type: 'chat', id: 'h2', channel: 'hiders', kind: 'text', body: 'still here?' }), /cannot post/);
+    S1.send({ type: 'chat', id: 's2', channel: 'seekers', kind: 'text', body: 'welcome' });
+    await until(() => H1.chats.some((c) => c.id === 's2'), 2000, 'converted player receives seeker chat');
+    H1.send({ type: 'chat', id: 's3', channel: 'seekers', kind: 'text', body: 'thanks' });
+    await until(() => S1.chats.some((c) => c.id === 's3'), 2000, 'converted player can post to seekers');
+    assert.ok(!H2.chats.some((c) => c.id === 's2' || c.id === 's3'), 'hiders never see seeker chat');
 
     // last tag ends the game and produces results
     L.send({ type: 'tag', hiderId: H2.id });
