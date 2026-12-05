@@ -72,7 +72,12 @@ struct LobbyView: View {
             }
             .navigationTitle("Lobby")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Leave", role: .destructive) { confirmLeave = true } }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Leave", role: .destructive) { confirmLeave = true }
+                        .confirmationDialog("Leave this game?", isPresented: $confirmLeave) {
+                            Button("Leave game", role: .destructive) { client.leave() }
+                        }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showChat = true
@@ -81,9 +86,6 @@ struct LobbyView: View {
                     }
                     .badge(client.unread.values.reduce(0, +))
                 }
-            }
-            .confirmationDialog("Leave this game?", isPresented: $confirmLeave) {
-                Button("Leave game", role: .destructive) { client.leave() }
             }
             .sheet(isPresented: $showChat) { ChatView() }
         }

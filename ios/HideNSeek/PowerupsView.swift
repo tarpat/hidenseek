@@ -110,14 +110,6 @@ struct PowerupSheet: View {
             .navigationTitle("Power-ups")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
-            .confirmationDialog("Use \(confirm?.title ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { power in
-                Button("Use \(power.title)") {
-                    client.usePowerup(power)
-                    dismiss()
-                }
-            } message: { power in
-                Text(power.detail + " Everyone will be told you used it.")
-            }
         }
         .presentationDetents([.medium, .large])
     }
@@ -132,6 +124,16 @@ struct PowerupSheet: View {
                     .buttonStyle(.borderedProminent)
                     .tint(power.role.tint)
                     .disabled(blocked != nil)
+                    .confirmationDialog(
+                        "Use \(power.title)?", isPresented: Binding(get: { confirm == power }, set: { if !$0 { confirm = nil } })
+                    ) {
+                        Button("Use \(power.title)") {
+                            client.usePowerup(power)
+                            dismiss()
+                        }
+                    } message: {
+                        Text(power.detail + " Everyone will be told you used it.")
+                    }
             }
             if let blocked { Text(blocked).font(.caption2).foregroundStyle(.orange) }
         }

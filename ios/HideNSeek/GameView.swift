@@ -45,12 +45,6 @@ struct GameView: View {
                 if let s = client.state?.settings { GeofenceEditorView(settings: s) }
             }
         }
-        .confirmationDialog("End the game for everyone?", isPresented: $confirmEnd) {
-            Button("End game", role: .destructive) { client.endGame() }
-        }
-        .confirmationDialog("Mark yourself as tagged?", isPresented: $confirmSelfTag) {
-            Button("I was tagged", role: .destructive) { client.selfTag() }
-        }
     }
 
     private var huntStarted: Bool { client.serverNow >= (client.state?.timing.huntStartsAt ?? 0) }
@@ -76,6 +70,9 @@ struct GameView: View {
                     Label("I'm out", systemImage: "flag.fill").font(.headline).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).tint(.blue).controlSize(.large)
+                .confirmationDialog("Mark yourself as tagged?", isPresented: $confirmSelfTag) {
+                    Button("I was tagged", role: .destructive) { client.selfTag() }
+                }
             } else {
                 Spacer()
             }
@@ -110,6 +107,9 @@ struct GameView: View {
             Button("End game", systemImage: "stop.fill", role: .destructive) { confirmEnd = true }
         } label: {
             Image(systemName: "crown.fill").font(.title3).frame(width: 44, height: 44).background(.thinMaterial, in: Circle())
+        }
+        .confirmationDialog("End the game for everyone?", isPresented: $confirmEnd) {
+            Button("End game", role: .destructive) { client.endGame() }
         }
     }
 }
@@ -270,20 +270,22 @@ struct TagSheet: View {
                                 Spacer()
                             }
                         }
+                        .confirmationDialog(
+                            "Tag \(h.name)?", isPresented: Binding(get: { target?.id == h.id }, set: { if !$0 { target = nil } })
+                        ) {
+                            Button("Tag \(h.name)", role: .destructive) {
+                                client.tag(h.id)
+                                dismiss()
+                            }
+                        } message: {
+                            Text("They'll become a seeker.")
+                        }
                     }
                     if hiders.isEmpty { Text("No hiders left").foregroundStyle(.secondary) }
                 }
             }
             .navigationTitle("Tag a hider")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
-            .confirmationDialog("Tag \(target?.name ?? "")?", isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }), presenting: target) { t in
-                Button("Tag \(t.name)", role: .destructive) {
-                    client.tag(t.id)
-                    dismiss()
-                }
-            } message: { _ in
-                Text("They'll become a seeker.")
-            }
         }
         .presentationDetents([.medium, .large])
     }
