@@ -357,7 +357,7 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 - **Location and battery.** Continuous tracking starts when the phone receives active game state and stops when the game ends or you leave. Keep the app open until the game starts so tracking is ready before you lock the phone. The play-area editor's **Use my location** button requests a single fix. During play, the app uses a 10 m movement filter and sends live position and speed at most once every 5 seconds. If no new fix arrives, the running app resends its last fix after about 15–20 seconds.
 - **The GIPHY beta key** has a low hourly request limit, which is fine for a small group.
 - **Drawn play areas** are scaled toward their area centroid when the zone shrinks. For an unusual shape like a crescent, the centroid can sit outside the shape, so the shrunken copy can drift partly outside the original outline. Rectangles and ordinary shapes aren't affected.
-- **The iOS CI build** needs a GitHub runner with Xcode 27 or later, because the Live Activity uses an iOS 27 SDK API.
+- **The iOS CI build** uses the newest Xcode on GitHub's runners (Xcode 26.6 as of December 2026). The Live Activity's iOS 27-only check for a narrow Dynamic Island is compiled only with Xcode 27 or later, so CI builds the app without that one refinement. Builds from your own Xcode 27 include it.
 - Lossless media means large files. Videos have no size limit in the app, but the free server rejects single files over 150 MB.
 
 ## Not built yet

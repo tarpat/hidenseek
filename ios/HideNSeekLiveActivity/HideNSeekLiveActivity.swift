@@ -37,15 +37,25 @@ private struct CompactGameClock: View {
     let activity: GameActivityView
 
     var body: some View {
-        if #available(iOS 27.0, *), environment.isDynamicIslandLimitedInWidth {
-            EmptyView()
-        } else {
-            clock
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .dynamicTypeSize(...DynamicTypeSize.large)
-        }
+        // isDynamicIslandLimitedInWidth is in the iOS 27 SDK (Xcode 27, Swift 6.4). Older Xcodes,
+        // such as the one on GitHub's runners, build without it and always show the clock.
+        #if compiler(>=6.4)
+            if #available(iOS 27.0, *), environment.isDynamicIslandLimitedInWidth {
+                EmptyView()
+            } else {
+                styledClock
+            }
+        #else
+            styledClock
+        #endif
+    }
+
+    private var styledClock: some View {
+        clock
+            .font(.caption.weight(.semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .dynamicTypeSize(...DynamicTypeSize.large)
     }
 
     @ViewBuilder private var clock: some View {
