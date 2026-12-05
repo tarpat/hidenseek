@@ -400,7 +400,8 @@ final class GameClient {
         switch s.status {
         case "active":
             if enteringGame { lastTrackCheckpoint = now }
-            startGameLocation()
+            // The server never shows a referee's position, so referees don't run GPS. Roles can change mid-game.
+            if s.role == .referee { stopGameLocation() } else { startGameLocation() }
             refreshLiveActivity(now: now)
         case "ended": onGameOver()
         default:
@@ -621,7 +622,7 @@ final class GameClient {
     }
 
     private func startGameLocation() {
-        guard state?.status == "active", !gameOver, locationTimer == nil,
+        guard state?.status == "active", !gameOver, myRole != .referee, locationTimer == nil,
             UIApplication.shared.applicationState != .background || location.status == .authorizedAlways
         else { return }
         location.start()
