@@ -130,7 +130,7 @@ struct ResultsView: View {
         guard let v = a.value else { return "" }
         switch a.id {
         case "fastest": return " · " + Fmt.speed(v, metric: metric)
-        case "marathoner", "statue": return " · " + Fmt.dist(v, metric: metric)
+        case "marathoner", "statue": return " · " + Fmt.longDist(v, metric: metric)
         case "top_tagger": return " · \(Int(v)) tag\(Int(v) == 1 ? "" : "s")"
         default: return ""
         }
@@ -276,17 +276,17 @@ struct ResultsView: View {
                     }
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
                         GridRow {
-                            stat("Distance", Fmt.dist(p.stats.distanceM, metric: metric))
+                            stat("Distance", Fmt.longDist(p.stats.distanceM, metric: metric))
                             stat("Top speed", Fmt.speed(p.stats.topSpeedMps, metric: metric))
                         }
                         GridRow {
                             stat("Avg moving", Fmt.speed(p.stats.avgMovingSpeedMps, metric: metric))
-                            stat("Moving / still", "\(Fmt.clock(p.stats.movingMs)) / \(Fmt.clock(p.stats.stillMs))")
+                            stat("Moving / still / total", "\(Fmt.clock(p.stats.movingMs)) / \(Fmt.clock(p.stats.stillMs)) / \(Fmt.clock(p.stats.movingMs + p.stats.stillMs))")
                         }
                         if p.startRole == .hider && p.finalRole == .seeker {
                             GridRow {
-                                stat("As hider", Fmt.dist(p.stats.hiderDistanceM, metric: metric))
-                                stat("As seeker", Fmt.dist(p.stats.seekerDistanceM, metric: metric))
+                                stat("As hider", Fmt.longDist(p.stats.hiderDistanceM, metric: metric))
+                                stat("As seeker", Fmt.longDist(p.stats.seekerDistanceM, metric: metric))
                             }
                         }
                         if p.tagsMade > 0 {

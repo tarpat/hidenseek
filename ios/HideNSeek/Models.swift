@@ -428,6 +428,11 @@ enum Fmt {
         let ft = m * 3.28084
         return ft >= 1000 ? String(format: "%.2f mi", m / 1609.344) : String(format: "%.0f ft", ft)
     }
+    /// Long-distance format for results: miles or km only.
+    static func longDist(_ m: Double, metric: Bool) -> String {
+        let v = metric ? m / 1000 : m / 1609.344
+        return String(format: v < 1 ? "%.2f %@" : "%.1f %@", v, metric ? "km" : "mi")
+    }
     static func clock(_ ms: Double) -> String {
         let s = max(0, Int((ms / 1000).rounded(.up)))
         return String(format: "%d:%02d", s / 60, s % 60)
