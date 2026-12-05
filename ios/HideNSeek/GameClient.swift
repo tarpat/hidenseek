@@ -681,11 +681,12 @@ final class GameClient {
         connectionTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                // The server's own messages count as liveness; only ping when it has been quiet for 20 s.
+                // The server's own messages count as liveness; only ping when it has been quiet for 15 s,
+                // which leaves a pong about 20 s to arrive before the 35 s reconnect.
                 let silence = Date().timeIntervalSince(self.lastPong)
                 if silence > 35, self.shouldRun, self.status == "Connected" {
                     self.scheduleReconnect()
-                } else if silence >= 20 {
+                } else if silence >= 15 {
                     self.send(["type": "ping"])
                 }
                 let now = Date()
