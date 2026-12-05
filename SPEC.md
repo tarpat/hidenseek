@@ -53,7 +53,7 @@ A tagged hider becomes a seeker. There is no elimination, so nobody sits out.
 
 Power-ups can change this for a moment: **Radar** shows one hider the seekers live for 30 s, **Freeze** shows every seeker the hiders live for 60 s, **Pulse** is an extra ping only seekers receive, and **Ghost** or **Decoy** hide or move one hider in the next ping seekers receive (section 1.8).
 
-A player converted to a seeker gets the seeker view only from then on. Their hiders-channel chat history is hidden until the game ends. After the game ends, everyone's live data and full routes are visible to everyone.
+A player converted to a seeker gets the seeker view only from then on. They keep a read-only view of the hiders' chat up to the moment they were converted, receive no new hider messages, and can't post there. After the game ends, everyone's live data and full routes are visible to everyone.
 
 Players can see their own speed and, if enabled, their teammates' speeds. When hiders can see seekers live, they can also see seekers' speeds. The server shares all speeds with referees during the game and with everyone after the game ends.
 
@@ -306,7 +306,7 @@ Every outgoing game payload is built by `viewFor(playerId)`:
 - **Speed** is visible for yourself, optionally teammates, and seekers shared with hiders between pings. The server sends all speeds to referees and to all players when the game ends.
 - **Roster and counts** (names, roles, hiders left) go to everyone.
 - After a role change, the player's next `state` reflects their new role at once.
-- **Chat** is routed by the recipient's current role. A hider-channel message is never sent to a seeker. A converted hider can't post to or download from the hiders channel (including photos and videos posted before they were tagged), and receives and posts seeker-channel messages from then on.
+- **Chat** recipients are fixed when a message is posted, from each player's role at that moment. A hider-channel message posted after someone is converted never reaches them. Messages (and photos and videos) posted before the conversion stay theirs, including ones delivered after a reconnect. A converted player can't post to the hiders channel, and receives and posts seeker-channel messages from then on.
 - **Routes and stats** are sent to everyone only after the game ends.
 
 If the app never receives the other team's coordinates, a modified client can't leak them.
@@ -557,7 +557,6 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - Phones offline for more than about 10 to 20 minutes miss chat sent meanwhile.
 - The GIPHY beta key has a low hourly limit.
 - A file over 150 MB can't be relayed by the free server.
-- A modified app could still hold a legitimately received hider chat history after being converted. This is hidden by the UI only, and accepted among friends.
 - A drawn shape is shrunk toward its area centroid. For an unusual shape like a crescent, the centroid can sit outside the shape, so the shrunken copy can drift partly outside the original outline.
 - The zone keeps the same center as it shrinks. It doesn't move between shrinks.
 

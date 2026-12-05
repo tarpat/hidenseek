@@ -149,11 +149,17 @@ struct ChatView: View {
     }
 
     private var composer: some View {
-        let enabled = client.state?.settings.chatEnabled != false
+        let readOnly = !client.canPost(in: channel)
+        let enabled = client.state?.settings.chatEnabled != false && !readOnly
         let media = enabled && client.state?.settings.mediaEnabled != false
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(spacing: 4) {
-            if !enabled { Text("Chat is turned off").font(.footnote).foregroundStyle(.secondary) }
+            if readOnly {
+                Label("You were tagged, so this is the hiders' chat up to then. New messages won't reach you here.", systemImage: "lock.fill")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            } else if !enabled {
+                Text("Chat is turned off").font(.footnote).foregroundStyle(.secondary)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 if media {
                     Button {

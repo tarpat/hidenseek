@@ -96,9 +96,16 @@ final class GameClient {
         if state?.status == "ended" || myRole == .referee { return ["all", "seekers", "hiders"] }
         switch myRole {
         case .hider: return ["all", "hiders"]
-        case .seeker: return ["all", "seekers"]
+        // A tagged hider keeps a read-only view of the hiders' chat up to when they were tagged.
+        case .seeker: return chat.messages.contains { $0.channel == "hiders" } ? ["all", "seekers", "hiders"] : ["all", "seekers"]
         default: return ["all"]
         }
+    }
+
+    /// Channels you can send to. The server enforces the same rule.
+    func canPost(in channel: String) -> Bool {
+        if channel == "all" || myRole == .referee { return true }
+        return channel == (myRole == .hider ? "hiders" : myRole == .seeker ? "seekers" : "")
     }
 
     // MARK: Session start / resume

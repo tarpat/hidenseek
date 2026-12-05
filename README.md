@@ -59,7 +59,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Imperial or metric units
 
 **Chat**
-- Three channels: Everyone, Seekers only, and Hiders only, shown as pills with unread counts. A tagged hider loses access to the hiders' channel.
+- Three channels: Everyone, Seekers only, and Hiders only, shown as pills with unread counts. A tagged hider can still read the hiders' chat up to when they were tagged, but gets no new messages there and can't post. They join the seekers' chat instead.
 - A messaging-app layout: gradient bubbles for your messages, grouped messages with the sender's photo, time separators, big emoji-only messages, and a rounded composer whose photo and GIF buttons turn into **Send** while you type
 - Text, photos, videos and GIFs (GIFs come from GIPHY)
 - Photos and videos are sent **losslessly**, with no resizing or recompression. The only change is that location metadata is stripped without re-encoding, so a photo can't give away a hiding spot.

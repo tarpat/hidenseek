@@ -258,7 +258,7 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     H2.send({ type: 'chat', id: 'h1', channel: 'hiders', kind: 'text', body: 'psst' });
     await sleep(150);
     assert.ok(!H1.chats.some((c) => c.id === 'h1'), 'converted player no longer receives hider chat');
-    assert.equal((await getHiderMedia()).status, 404, 'converted player cannot download hider media posted before the tag');
+    assert.equal((await getHiderMedia()).status, 200, 'converted player can still download hider media posted before the tag');
     await H1.expectError(() => H1.send({ type: 'chat', id: 'h2', channel: 'hiders', kind: 'text', body: 'still here?' }), /cannot post/);
     S1.send({ type: 'chat', id: 's2', channel: 'seekers', kind: 'text', body: 'welcome' });
     await until(() => H1.chats.some((c) => c.id === 's2'), 2000, 'converted player receives seeker chat');
