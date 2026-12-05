@@ -460,8 +460,11 @@ export function createApp(opts: AppOptions = {}) {
           return emit(room, eng.selfTag(member.id));
 
         // --- power-ups ---
-        case 'use_powerup':
-          return emit(room, eng.usePowerup(member.id, m.power));
+        case 'use_powerup': {
+          const lat = num(m.lat, -90, 90);
+          const lng = num(m.lng, -180, 180);
+          return emit(room, eng.usePowerup(member.id, m.power, lat !== null && lng !== null ? { lat, lng } : undefined));
+        }
 
         // --- chat ---
         case 'chat': {

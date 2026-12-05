@@ -528,27 +528,6 @@ final class GameClient {
         }
     }
 
-    /// Banner text for a power-up use. Everyone is told; only seekers get Proximity sense's answer.
-    private func powerupText(_ power: Power, _ e: GameEventMsg, mine: Bool, who: String) -> String {
-        let actor = mine ? "You" : who
-        switch power {
-        case .decoy: return "\(actor) set a decoy for the next ping"
-        case .ghost: return "\(actor) will be hidden from the next ping"
-        case .radar: return mine ? "Radar on: seekers are visible for 30 seconds" : "\(who) is using Radar"
-        case .zone_delay:
-            let next = e.nextShrinkAt.map { ". Next shrink in \(Fmt.duration(max(0, $0 - e.at)))." } ?? ""
-            return "\(actor) delayed the zone shrink by 2 minutes" + next
-        case .pulse:
-            return myRole == .hider ? "\(who) sent a Pulse: seekers just saw where everyone is" : "\(actor) sent a Pulse"
-        case .sense:
-            guard let near = e.near else { return "\(who) used Proximity sense" }
-            let result = near ? "a hider is within 150 m" : "no hiders within 150 m"
-            return mine ? "Proximity sense: \(result)" : "\(who)'s sense: \(result)"
-        case .freeze:
-            return myRole == .hider ? "\(who) used Freeze! Seekers can see you live for 60 seconds." : "\(actor) used Freeze: hiders are visible for 60 seconds"
-        }
-    }
-
     func showBanner(_ text: String) {
         banner = text
         bannerTask?.cancel()
@@ -572,7 +551,12 @@ final class GameClient {
     func forceSeeker(_ id: String) { send(["type": "force_seeker", "playerId": id]) }
     func tag(_ id: String) { send(["type": "tag", "hiderId": id]) }
     func selfTag() { send(["type": "self_tag"]) }
-    func usePowerup(_ p: Power) { send(["type": "use_powerup", "power": p.rawValue]) }
+    /// `spot` is where a Decoy should appear (the hider taps it on a map); other power-ups ignore it.
+    func usePowerup(_ p: Power, at spot: CLLocationCoordinate2D? = nil) {
+        var m: [String: Any] = ["type": "use_powerup", "power": p.rawValue]
+        if let spot { (m["lat"], m["lng"]) = (spot.latitude, spot.longitude) }
+        send(m)
+    }
     func setGeofence(center: CLLocationCoordinate2D, radius: Double) {
         send(["type": "set_geofence", "shape": "circle", "lat": center.latitude, "lng": center.longitude, "radius": radius])
     }

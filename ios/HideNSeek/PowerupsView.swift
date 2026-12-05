@@ -1,9 +1,11 @@
+import MapKit
 import SwiftUI
 
 /// Leader's power-up rules, pushed from Game rules. Edits flow back through the binding,
 /// and GameSettingsView sends them to the server.
 struct PowerupSettingsView: View {
     @Binding var s: GameSettings
+    @State private var editingCooldown: Power?
 
     var body: some View {
         Form {
@@ -28,7 +30,10 @@ struct PowerupSettingsView: View {
                         if s.powerMode == .pickups && !s.hasArea {
                             Text("Set a play area first, or no spots will appear.").foregroundStyle(.orange)
                         }
-                        Text("Each use costs one charge, and a player has to wait a minute between uses.")
+                        if s.powerMode == .charges {
+                            Text("Changing this during a game gives everyone the difference, or takes it away.")
+                        }
+                        Text("Each use costs one charge. After using a power-up, a player waits out its cooldown before using that one again.")
                     }
                 }
                 powerSection("Hider power-ups", role: .hider)
@@ -36,6 +41,15 @@ struct PowerupSettingsView: View {
             }
         }
         .navigationTitle("Power-ups")
+        .sheet(item: $editingCooldown) { power in
+            GameDurationPicker(
+                title: "\(power.title) cooldown", maximumHours: 1, allowsZero: true, note: "Set to zero for no cooldown.",
+                milliseconds: s.cooldown(power)
+            ) { ms in
+                s.setCooldown(power, ms)
+            }
+            .presentationDetents([.height(330), .large])
+        }
     }
 
     private func powerSection(_ title: String, role: Role) -> some View {
@@ -52,6 +66,15 @@ struct PowerupSettingsView: View {
                     )
                 ) {
                     PowerLabel(power: power)
+                }
+                if s.enabledPowers.contains(power) {
+                    Button {
+                        editingCooldown = power
+                    } label: {
+                        LabeledContent("Cooldown", value: s.cooldown(power) == 0 ? "None" : Fmt.duration(s.cooldown(power)))
+                            .padding(.leading, 42)
+                    }
+                    .foregroundStyle(.primary)
                 }
             }
         } header: {
@@ -86,6 +109,7 @@ struct PowerupSheet: View {
     @Environment(GameClient.self) private var client
     @Environment(\.dismiss) private var dismiss
     @State private var confirm: Power?
+    @State private var placingDecoy = false
 
     var body: some View {
         NavigationStack {
@@ -97,7 +121,10 @@ struct PowerupSheet: View {
                         Text(s.powerMode.detail)
                     }
                     Section("\(client.myRole.label) power-ups") {
-                        let powers = Power.allCases.filter { $0.role == client.myRole && s.enabledPowers.contains($0) }
+                        // Zone delay does nothing without a shrinking zone, so it isn't offered.
+                        let powers = Power.allCases.filter {
+                            $0.role == client.myRole && s.enabledPowers.contains($0) && ($0 != .zone_delay || s.zoneShrinks)
+                        }
                         ForEach(powers) { power in
                             // Each row has its own clock: a TimelineView around the whole List doesn't reliably
                             // refresh List rows, so "Ready in" stayed frozen until the sheet was reopened.
@@ -112,6 +139,7 @@ struct PowerupSheet: View {
             .navigationTitle("Power-ups")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+            .navigationDestination(isPresented: $placingDecoy) { DecoyPicker { dismiss() } }
         }
         .presentationDetents([.medium, .large])
     }
@@ -122,7 +150,7 @@ struct PowerupSheet: View {
             HStack {
                 PowerLabel(power: power)
                 Spacer(minLength: 8)
-                Button("Use") { confirm = power }
+                Button("Use") { if power == .decoy { placingDecoy = true } else { confirm = power } }
                     .buttonStyle(.borderedProminent)
                     .tint(power.role.tint)
                     .disabled(blocked != nil)
@@ -148,7 +176,7 @@ struct PowerupSheet: View {
         if s.paused { return "Game is paused" }
         if now < s.timing.huntStartsAt { return "Unlocks when the head start ends" }
         if p.charges < 1 { return "No charges" }
-        if p.cooldownUntil > now { return "Ready in \(Fmt.clock(p.cooldownUntil - now))" }
+        if p.readyAt(power) > now { return "Ready in \(Fmt.clock(p.readyAt(power) - now))" }
         switch power {
         case .ghost:
             if p.ghostUsed { return "Already used this game" }
@@ -211,5 +239,102 @@ struct PowerupStatus: View {
         if p.ghostPending { out.append(Chip("Ghost ready", "eye.slash.fill", .indigo)) }
         if p.decoyPending { out.append(Chip("Decoy ready", "person.2.wave.2.fill", .indigo)) }
         return out
+    }
+}
+
+extension GameClient {
+    /// Banner text for a power-up use. Everyone is told; only seekers get Proximity sense's answer.
+    func powerupText(_ power: Power, _ e: GameEventMsg, mine: Bool, who: String) -> String {
+        let actor = mine ? "You" : who
+        switch power {
+        case .decoy: return "\(actor) set a decoy for the next ping"
+        case .ghost: return "\(actor) will be hidden from the next ping"
+        case .radar: return mine ? "Radar on: seekers are visible for 30 seconds" : "\(who) is using Radar"
+        case .zone_delay:
+            let next = e.nextShrinkAt.map { ". Next shrink in \(Fmt.duration(max(0, $0 - e.at)))." } ?? ""
+            return "\(actor) delayed the zone shrink by 2 minutes" + next
+        case .pulse:
+            return myRole == .hider ? "\(who) sent a Pulse: seekers just saw where everyone is" : "\(actor) sent a Pulse"
+        case .sense:
+            guard let near = e.near else { return "\(who) used Proximity sense" }
+            let result = near ? "a hider is within 150 m" : "no hiders within 150 m"
+            return mine ? "Proximity sense: \(result)" : "\(who)'s sense: \(result)"
+        case .freeze:
+            return myRole == .hider ? "\(who) used Freeze! Seekers can see you live for 60 seconds." : "\(actor) used Freeze: hiders are visible for 60 seconds"
+        }
+    }
+}
+
+/// Map for placing a Decoy: tap where seekers should see you at the next ping. Must be inside the zone.
+struct DecoyPicker: View {
+    @Environment(GameClient.self) private var client
+    @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var spot: CLLocationCoordinate2D?
+    let done: () -> Void
+
+    var body: some View {
+        let inside = spot.map { client.state?.zoneContains($0) ?? true } ?? false
+        VStack(spacing: 0) {
+            MapReader { proxy in
+                Map(position: $camera) {
+                    UserAnnotation()
+                    ZoneContent(state: client.state)
+                    if let spot {
+                        Annotation("Decoy", coordinate: spot) { DecoyMarker() }
+                    }
+                }
+                .mapStyle(.standard(pointsOfInterest: .excludingAll))
+                .onTapGesture { point in
+                    if let c = proxy.convert(point, from: .local) { spot = c }
+                }
+            }
+            VStack(spacing: 8) {
+                Text(spot == nil ? "Tap the map where seekers should see you at the next ping." : inside ? "Seekers will see you here at the next ping." : "Pick a spot inside the play area.")
+                    .font(.footnote).foregroundStyle(spot != nil && !inside ? .orange : .secondary).multilineTextAlignment(.center)
+                Button {
+                    if let spot { client.usePowerup(.decoy, at: spot) }
+                    done()
+                } label: {
+                    Text("Place decoy").font(.headline).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).tint(Role.hider.tint).controlSize(.large)
+                .disabled(!inside)
+                Text("Everyone will be told you used it, but not where it is.").font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding()
+        }
+        .navigationTitle("Place your decoy")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct DecoyMarker: View {
+    var body: some View {
+        Image(systemName: "person.2.wave.2.fill").font(.callout.bold()).foregroundStyle(.white)
+            .padding(7).background(Role.hider.tint.opacity(0.8), in: Circle())
+            .overlay(Circle().stroke(.white, style: StrokeStyle(lineWidth: 2, dash: [3, 3])))
+    }
+}
+
+extension GameState {
+    /// Mirrors the server's check that a spot is inside the current zone. With no play area set, anywhere counts.
+    func zoneContains(_ c: CLLocationCoordinate2D) -> Bool {
+        if settings.areaShape != .circle {
+            guard let poly = zone?.polygon ?? settings.polygon, poly.count >= 3 else { return true }
+            var inside = false
+            var j = poly.count - 1
+            for i in poly.indices {
+                let a = poly[i]
+                let b = poly[j]
+                if (a.lat > c.latitude) != (b.lat > c.latitude), c.longitude < (b.lng - a.lng) * (c.latitude - a.lat) / (b.lat - a.lat) + a.lng {
+                    inside.toggle()
+                }
+                j = i
+            }
+            return inside
+        }
+        guard let center = settings.center else { return true }
+        let d = CLLocation(latitude: c.latitude, longitude: c.longitude).distance(from: CLLocation(latitude: center.lat, longitude: center.lng))
+        return d <= zone?.radiusM ?? settings.radiusM
     }
 }

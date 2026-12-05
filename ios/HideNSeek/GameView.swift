@@ -146,20 +146,10 @@ struct GameMap: View {
         let liveIDs = Set((s?.live ?? []).map(\.id))
         Map(position: $camera) {
             UserAnnotation()
-            if let g = s?.settings, g.areaShape != .circle, let poly = s?.zone?.polygon ?? g.polygon, poly.count >= 3 {
-                MapPolygon(coordinates: poly.map(\.coordinate)).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
-                // Preview of the next, smaller zone
-                if let next = s?.zone?.nextPolygon {
-                    MapPolygon(coordinates: next.map(\.coordinate)).foregroundStyle(.clear)
-                        .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                }
-            } else if let g = s?.settings, let c = g.center {
-                MapCircle(center: c.coordinate, radius: s?.zone?.radiusM ?? g.radiusM).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
-                // Preview of the next, smaller zone
-                if let next = s?.zone?.nextRadiusM {
-                    MapCircle(center: c.coordinate, radius: next).foregroundStyle(.clear)
-                        .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                }
+            ZoneContent(state: s)
+            // Where your armed Decoy will show you to seekers (only you are told)
+            if let d = s?.powerups?.decoyAt {
+                Annotation("Your decoy", coordinate: d.coordinate) { DecoyMarker() }
             }
             // Live positions shared with this player
             ForEach((s?.live ?? []).filter { $0.id != client.myID }) { p in
@@ -350,5 +340,26 @@ struct RosterSheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// The play area and, when it's about to shrink, a dashed preview of the next zone.
+struct ZoneContent: MapContent {
+    let state: GameState?
+
+    var body: some MapContent {
+        if let g = state?.settings, g.areaShape != .circle, let poly = state?.zone?.polygon ?? g.polygon, poly.count >= 3 {
+            MapPolygon(coordinates: poly.map(\.coordinate)).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
+            if let next = state?.zone?.nextPolygon {
+                MapPolygon(coordinates: next.map(\.coordinate)).foregroundStyle(.clear)
+                    .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+            }
+        } else if let g = state?.settings, let c = g.center {
+            MapCircle(center: c.coordinate, radius: state?.zone?.radiusM ?? g.radiusM).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
+            if let next = state?.zone?.nextRadiusM {
+                MapCircle(center: c.coordinate, radius: next).foregroundStyle(.clear)
+                    .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+            }
+        }
     }
 }

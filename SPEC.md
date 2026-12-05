@@ -116,7 +116,7 @@ All editable before and during the game. The server clamps values to sane ranges
 | End-of-game awards | on | |
 | Play area | unset (circle, 500 m) | Circle, rectangle or drawn shape (section 1.4) |
 | Shrinking zone | off | First shrink 10 min, every 5 min, −25%, min 50 m (section 1.4) |
-| Power-ups | off | All 7 allowed, starting charges mode, 2 charges (section 1.8). Set on a separate **Power-ups** page |
+| Power-ups | off | All 7 allowed, starting charges mode, 2 charges, 1 min cooldown each (section 1.8). Set on a separate **Power-ups** page |
 
 Timing values use hours, minutes, and seconds wheels. Other connected players receive a notification when the leader changes a rule or the play area.
 
@@ -140,18 +140,18 @@ Optional and off by default. The leader turns them on and chooses which are allo
 
 | Power-up | Team | Effect |
 |---|---|---|
-| Decoy | Hiders | In the next ping seekers receive, this hider appears 50–120 m from their real spot (kept inside the zone when possible) |
+| Decoy | Hiders | The hider taps a spot on a map (inside the zone, if one is set). In the next ping seekers receive, they appear there. Only that hider sees the spot on their map. If the zone has shrunk past it by the ping, or no spot was sent (older apps), a random spot 50–120 m from their real one is used, kept inside the zone when possible |
 | Ghost | Hiders | Left out of the next ping seekers receive. Once per game |
 | Radar | Hiders | See every seeker live for 30 s |
-| Zone delay | Hiders | Push the next shrink, and every later one, back 2 min. Needs a shrink to be coming |
+| Zone delay | Hiders | Push the next shrink, and every later one, back 2 min. Needs a shrink to be coming. Not offered in the game when the shrinking zone is off |
 | Pulse | Seekers | An immediate ping that only seekers (and referees) receive |
 | Proximity sense | Seekers | Is any hider within 150 m of you? |
 | Freeze | Seekers | Every hider is visible live to seekers for 60 s. One at a time |
 
-**Rules for every power-up:** usable only during the hunt (not the head start, not while paused), only by the right team, only if allowed. Each use costs **one charge**, and a player waits **1 minute** between uses. Ghost and Decoy can't both be armed at once. Converting a hider clears their armed Ghost or Decoy and their Radar. Charges are kept after conversion.
+**Rules for every power-up:** usable only during the hunt (not the head start, not while paused), only by the right team, only if allowed. Each use costs **one charge**. Each power-up has its own **cooldown** (default 1 minute, 0–60 min, set per power-up by the leader): after using one, a player waits that long before using the same one again, while their other power-ups stay available. A cooldown change applies from the next use. Ghost and Decoy can't both be armed at once. Converting a hider clears their armed Ghost or Decoy and their Radar. Charges are kept after conversion.
 
 **Charges**, by the leader's choice of mode:
-- **Starting charges:** everyone gets 1–10 (default 2) at the start. Late joiners and a mid-game switch to this mode top players up to that number.
+- **Starting charges:** everyone gets 1–10 (default 2) at the start. Late joiners and a mid-game switch to this mode top players up to that number. Changing the number mid-game gives or takes the difference from everyone (never below 0), so charges already spent stay spent.
 - **Earned:** a seeker gets one per tag. Every hider still free at a scheduled hunt ping gets one.
 - **Map pickups** (needs a play area): during the hunt the server keeps 2–6 spots inside the zone (about one per 3 players), spawning a new one every 2 minutes. Spots are placed away from the edge (inside 85% of a circle's radius, or up to 15 m in from a polygon's edge). Walking within **20 m** (allowing up to 10 m of GPS error) claims one charge. Spots the shrinking zone closes over disappear.
 
@@ -268,7 +268,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | `set_role`, `assign_random`, `update_settings` | Leader only |
 | `choose_role {role}` | Pick your own role (`hider`, `seeker` or `unassigned`). Lobby only, and only when the leader turned on `rolePick` |
 | `set_geofence {shape: "circle", lat, lng, radius}` or `{shape: "rectangle" \| "polygon", points}` | Leader only. Outlines are validated and the server works out their center and size |
-| `use_powerup {power}` | Use a power-up (section 1.8) |
+| `use_powerup {power, lat?, lng?}` | Use a power-up (section 1.8). `lat`/`lng` are where a Decoy should appear |
 | `start`, `end`, `pause`, `resume`, `manual_ping`, `force_seeker`, `kick` | Leader only |
 | `tag {hiderId}`, `self_tag` | Tagging |
 | `chat {id, channel, kind, body, mediaId, mime, size}`, `chat_received {id}` | Send a message and acknowledge one |
