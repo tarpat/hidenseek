@@ -1,6 +1,6 @@
 # Hide n Seek
 
-A real-world, location-based hide-and-seek game for iPhone, in the style of Manhunt and Scram. Friends join a game with a code, hiders hide inside a play area drawn on a map, and seekers hunt them on foot using periodic location pings. When a seeker tags a hider in person, the hider joins the seekers.
+A real-world, location-based hide-and-seek game for iPhone, in the style of Manhunt and Scram. Friends join a game with a code, hiders hide inside a play area drawn on a map (a circle, a rectangle, or any shape you draw), and seekers hunt them on foot using periodic location pings. When a seeker tags a hider in person, the hider joins the seekers.
 
 It's built for a group of friends (designed for about 20 players at once) and runs entirely on free services: a small TypeScript server on Render's free tier and a native SwiftUI app that is sideloaded, not distributed through the App Store.
 
@@ -10,12 +10,15 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 
 - [How a game works](#how-a-game-works)
 - [Features](#features)
+- [Play areas and the shrinking zone](#play-areas-and-the-shrinking-zone)
 - [Power-ups](#power-ups)
 - [Tech stack](#tech-stack)
 - [Architecture](#architecture)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [Testing](#testing)
+- [Linting and formatting](#linting-and-formatting)
+- [CI/CD](#cicd)
 - [Project structure](#project-structure)
 - [Privacy](#privacy)
 - [Limitations](#limitations)
@@ -24,24 +27,25 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 ## How a game works
 
 1. **Create or join.** One player creates a game and gets a 6-character code (or an invite link like `hidenseek://join/ABC123`). Everyone else joins with it. There's no sign-in. Your name, color and photo live on your phone.
-2. **Set up.** The leader assigns roles (by hand or randomly), drops a pin and sets the radius of the play area, and adjusts the rules. The leader can change nearly all of these during the game too.
+2. **Set up.** The leader assigns roles (by hand or randomly), sets the play area (a circle, a rectangle, or a boundary drawn corner by corner), and adjusts the rules, including the optional shrinking zone and power-ups. The leader can change nearly all of these during the game too.
 3. **Head start.** When the game starts, hiders get a head start (5 minutes by default) to hide. Seekers wait.
 4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, teammates' locations are live by default. The leader can also let hiders track seekers live. The hunt lasts 30 minutes by default.
 5. **Tag.** A seeker who catches a hider in person taps **Tag** in the app, and the hider becomes a seeker. Hiders can also mark themselves tagged.
-6. **Stay inside.** A player who leaves the play area triggers an alert to everyone with their location. Hiders then have 60 seconds to get back or they become seekers. Seekers who leave just get a warning. A hider who stops sharing their location for 2 minutes also becomes a seeker. If the leader turns on the **shrinking zone**, the play area gets smaller in steps during the hunt. The next, smaller zone shows on the map as a dashed red circle, with a countdown to the shrink.
-7. **Win.** Seekers win if every hider is tagged before time runs out. Hiders win if at least one is still free when the clock ends.
-8. **Results.** The end screen shows everyone's route on one map, plus stats, awards and a speed chart.
+6. **Use power-ups.** If the leader turned them on, players spend charges on abilities like Ghost (skip a ping) or Freeze (expose hiders for a minute). Everyone is told whenever one is used.
+7. **Stay inside.** A player who leaves the play area triggers an alert to everyone with their location. Hiders then have 60 seconds to get back or they become seekers. Seekers who leave just get a warning. A hider who stops sharing their location for 2 minutes also becomes a seeker. If the leader turns on the **shrinking zone**, the play area gets smaller in steps during the hunt. The next, smaller zone shows on the map as a dashed red outline, with a countdown to the shrink.
+8. **Win.** Seekers win if every hider is tagged before time runs out. Hiders win if at least one is still free when the clock ends.
+9. **Results.** The end screen shows everyone's route on one map with the play area (and the final zone, if it shrank), plus stats, awards and a speed chart.
 
-The timings above are defaults. Head start, hunt length, ping interval, grace period and the offline limit are all configurable.
+The timings above are defaults. Head start, hunt length, ping interval, grace period, the offline limit, and the shrinking-zone schedule are all configurable.
 
 ## Features
 
 **Game**
 - Join codes, share links, and automatic rejoin if the app crashes or loses signal
 - Manual or random role assignment, plus a leader who can instead act as a referee who sees everyone
-- Circular play area with live out-of-bounds handling that tolerates GPS noise
-- Optional shrinking zone (off by default). The leader sets when the first shrink happens (10 minutes into the hunt by default), how often it repeats (every 5 minutes), how much of the radius each shrink removes (25%), and the smallest the zone can get (50 m). Everyone sees the next zone and a countdown in advance, and the results map shows the final zone.
-- Optional power-ups (off by default), set up on their own **Game rules → Power-ups** page. The leader picks which power-ups are allowed and how players get charges. See [Power-ups](#power-ups).
+- Play area as a circle, a rectangle, or a custom boundary drawn on the map, with live out-of-bounds handling that tolerates GPS noise. See [Play areas and the shrinking zone](#play-areas-and-the-shrinking-zone).
+- Optional shrinking zone (off by default) with an adjustable schedule. Everyone sees the next zone and a countdown in advance.
+- Optional power-ups (off by default), set up on their own **Game rules → Power-ups** page: 7 abilities, 3 ways to earn charges, and every use announced to everyone. See [Power-ups](#power-ups).
 - Server-enforced visibility based on player roles and the leader's settings between pings
 - Pause and resume, a manual "ping now", leader role changes, and removing players
 - Late joining (leader setting), and automatic leader hand-over if the leader disconnects
@@ -64,19 +68,46 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Chat and media are stored only on the phones. The server just relays them briefly.
 - If the free server restarts mid-game, the phones hand back an encrypted snapshot and the game resumes
 
+## Play areas and the shrinking zone
+
+In **Play area**, the leader picks a shape:
+
+- **Circle:** tap the map to place the center and drag the slider to set the radius (50 m to 3 km). Changes apply as you make them.
+- **Rectangle:** tap one corner, then the opposite corner. The rectangle is aligned north-up. Tap **Save area** to apply it.
+- **Draw:** tap each corner of the boundary in order (3 to 50 corners), with **Undo** and **Clear**. Tap **Save area** to apply it. The server rejects a boundary whose edges cross, or one that's too small or too large.
+
+Out-of-bounds checks use the real shape, with the same GPS-noise tolerance as circles: a player is only out when they're clearly outside for two readings in a row.
+
+**Shrinking zone.** Turn it on in **Game rules → Shrinking zone**. These are the settings and their defaults:
+
+| Setting | Default | Range |
+|---|---|---|
+| First shrink after (counted from the end of the head start) | 10 min | 0–6 h |
+| Shrink every | 5 min | 30 s–1 h |
+| Each shrink removes | 25% of the radius | 5–75% |
+| Smallest zone | 50 m radius | 10–1000 m |
+
+A circle keeps its center and loses radius. A rectangle or drawn shape keeps its outline and shrinks toward its middle (its area centroid). For those shapes, the size and minimum are measured as the radius of a circle with the same area. The settings page previews the sequence of sizes.
+
+The next zone shows as a dashed red outline, with a countdown in the top bar that turns red in the last minute. Each shrink triggers a banner, a notification and a chat message. Players left outside get the usual out-of-bounds alert and grace period. Shrinks pause with the game and survive a server restart, and none happen after the hunt ends.
+
 ## Power-ups
 
-When the leader turns power-ups on, each use costs one charge, and a player has to wait 1 minute between uses. Power-ups unlock when the head start ends. The server checks every use and applies its effect, so a modified app can't fake one.
+When the leader turns power-ups on, each use costs one charge, and a player has to wait 1 minute between uses. Power-ups unlock when the head start ends. **Every use is announced to everyone** with a banner and a chat message. The server checks every use and applies its effect, so a modified app can't fake one.
 
-| Power-up | Team | Effect | Who's told |
-|---|---|---|---|
-| Decoy | Hiders | At the next ping seekers see, you appear 50–120 m from your real spot | Hiders |
-| Ghost | Hiders | You're left out of the next ping seekers see. Once per game. | Hiders |
-| Radar | Hiders | See every seeker's live location for 30 seconds | Hiders |
-| Zone delay | Hiders | Push the next zone shrink back 2 minutes (needs the shrinking zone) | Everyone |
-| Pulse | Seekers | A ping right now that only seekers see | Seekers |
-| Proximity sense | Seekers | Find out whether any hider is within 150 m | Seekers |
-| Freeze | Seekers | Every hider's live location shows to seekers for 60 seconds | Everyone |
+| Power-up | Team | Effect |
+|---|---|---|
+| Decoy | Hiders | At the next ping seekers see, you appear 50–120 m from your real spot |
+| Ghost | Hiders | You're left out of the next ping seekers see. Once per game. |
+| Radar | Hiders | See every seeker's live location for 30 seconds |
+| Zone delay | Hiders | Push the next zone shrink back 2 minutes (needs the shrinking zone) |
+| Pulse | Seekers | A ping right now that only seekers see. Hiders are told it happened, but not what seekers saw. |
+| Proximity sense | Seekers | Find out whether any hider is within 150 m. Hiders are told it was used, but only seekers get the answer. |
+| Freeze | Seekers | Every hider's live location shows to seekers for 60 seconds |
+
+Seekers' phones never receive a Ghosted or Decoyed hider's real position for that ping. Teammates, referees and the results screen see the true positions.
+
+In the game, the ⚡ button in the bottom bar shows your charges and opens your team's power-ups. A power-up that can't be used yet is greyed out with the reason, such as "Ready in 0:42". Small labels under the timer show active effects (Radar, Freeze, Ghost or Decoy ready).
 
 Players get charges in one of three ways, chosen by the leader:
 
@@ -196,11 +227,13 @@ To check the Live Activity, start the game with the app open, then return to the
 
 ### Leader settings (in the app)
 
-In **Game rules**, tap a duration to open the hours, minutes, and seconds wheels, then tap **Set** to apply it. The wheels cover the head start, hunt length, ping interval, out-of-bounds grace period, and offline hider conversion time. Set the offline hider conversion time to zero to turn it off. Other rules control seeker warnings, hider self-tagging, late joining, chat, media, and awards.
+**Game rules** is organized as: Timing, Rules, **Shrinking zone**, **Power-ups** (its own page), Players, and Chat & results. The **Play area** editor is separate (see [Play areas](#play-areas-and-the-shrinking-zone)).
+
+In **Game rules**, tap a duration to open the hours, minutes, and seconds wheels, then tap **Set** to apply it. The wheels cover the head start, hunt length, ping interval, out-of-bounds grace period, offline hider conversion time, and the shrinking zone's timing. Set the offline hider conversion time to zero to turn it off. Other rules control seeker warnings, hider self-tagging, late joining, chat, media, and awards.
 
 Under **Players**, **Seekers see each other live** lets seekers track their teammates between pings. **Hiders see seekers live** is off by default. When enabled, hiders see seekers' positions and speeds between pings, even if **Show teammates' speed** is off.
 
-Set the play area from the map. When the leader changes a rule or the play area, other connected players see what changed in a banner and in game chat. With notifications enabled, they also get a local notification if the app receives the update in the background. Deploy the updated server and install the updated app to use the new settings and alerts.
+When the leader changes a rule or the play area, other connected players see what changed in a banner and in game chat. With notifications enabled, they also get a local notification if the app receives the update in the background. Deploy the updated server and install the updated app to use the new settings and alerts.
 
 ### Server limits
 
@@ -218,34 +251,76 @@ Phones that are offline longer than the relay lifetime miss the messages sent me
 ```bash
 cd server
 npm test           # all tests
-npm run test:unit  # rules engine and stats only
+npm run test:unit  # rules engine, geometry and stats only
 npm run typecheck
+npm run check      # typecheck, lint, format check and tests: the same as CI
 ```
 
 The automated tests cover:
-- **Rules engine:** head start timing, pings, role-based visibility, tagging, geofence and GPS-noise handling, offline hiders, pause, late pings, and random role assignment
+- **Rules engine:** head start timing, pings, role-based visibility, tagging, geofence and GPS-noise handling, offline hiders, pause, late pings, random role assignment, the shrinking zone's schedule (including pause and restore), and every power-up with all three ways of getting charges
+- **Geometry:** polygon area, centroid, inside/outside distance, scaling, and rejecting bad boundaries; out-of-bounds, shrinking and pickups on rectangles and drawn shapes
 - **Stats:** distance, speed, GPS glitch filtering, and route simplification
-- **End to end over real WebSockets and HTTP:** a full game from lobby to results, leader settings notifications, optional live seeker locations for hiders, chat channel privacy, media relay (including byte-for-byte integrity and deletion after delivery), kick/leave/leader hand-over, bad input, and restart recovery including tampered and wrong-key snapshots
+- **End to end over real WebSockets and HTTP:** a full game from lobby to results, leader settings notifications, setting rectangle and drawn play areas, power-up announcements (with Pulse locations and Proximity sense answers kept to seekers), optional live seeker locations for hiders, chat channel privacy, media relay (including byte-for-byte integrity and deletion after delivery), kick/leave/leader hand-over, bad input, and restart recovery including tampered and wrong-key snapshots
 
 The iOS app builds with no errors or warnings, and its models decode real server messages. The SwiftUI screens, background location with the screen locked, camera, and Photos saving have no automated tests, so check those on a real phone.
+
+## Linting and formatting
+
+| | Linter | Formatter | Config |
+|---|---|---|---|
+| Server | [ESLint](https://eslint.org) with [typescript-eslint](https://typescript-eslint.io)'s recommended rules | [Prettier](https://prettier.io) | `server/eslint.config.mjs`, `server/.prettierrc.json` |
+| iOS app | [SwiftLint](https://github.com/realm/SwiftLint) | [swift-format](https://github.com/swiftlang/swift-format) (included with Xcode) | `ios/.swiftlint.yml`, `ios/.swift-format` |
+
+```bash
+# Server
+cd server
+npm run lint            # ESLint
+npm run format          # rewrite files with Prettier
+npm run format:check    # what CI runs
+
+# iOS (brew install swiftlint)
+cd ios
+swiftlint lint --strict
+swift format --in-place --recursive HideNSeek HideNSeekLiveActivity Shared
+swift format lint --strict --recursive HideNSeek HideNSeekLiveActivity Shared
+```
+
+The configs follow the code's existing style: 4-space Swift indentation, long one-line SwiftUI modifier chains, and short local names like `s` and `e`. SwiftLint leaves formatting to swift-format, and ESLint leaves formatting to Prettier, so the two tools never disagree.
+
+## CI/CD
+
+GitHub Actions runs on every pull request and every push to `main`:
+
+| Workflow | Runs when | Checks |
+|---|---|---|
+| [`Server`](.github/workflows/server.yml) | `server/` changes | Typecheck, ESLint, Prettier check, all tests, production build (Node 22, as on Render) |
+| [`iOS`](.github/workflows/ios.yml) | `ios/` changes | SwiftLint (strict), swift-format check, and an unsigned simulator build (`xcodegen` + `xcodebuild`) |
+
+**Deploys:** [`render.yaml`](render.yaml) sets `autoDeployTrigger: checksPass`, so Render deploys a new commit on `main` only after all its GitHub checks pass. A failing check blocks the deploy. If a service was created from the blueprint before this setting existed, sync the blueprint in Render (or set **Auto-Deploy → After CI Checks Pass** in the service's settings) to apply it.
+
+The iOS app isn't deployed by CI. It's sideloaded with a free Apple ID (see [Share the app with friends](#4-share-the-app-with-friends)).
 
 ## Project structure
 
 ```
 hidenseek/
 ├── SPEC.md                  Requirements, architecture and design decisions
-├── render.yaml              Render blueprint
+├── render.yaml              Render blueprint (deploys after CI passes)
+├── .github/workflows/       CI: server.yml and ios.yml
 ├── server/
 │   ├── src/
-│   │   ├── engine.ts        Pure game rules (roles, pings, geofence, tagging, visibility)
+│   │   ├── engine.ts        Pure game rules (roles, pings, play area, shrinking zone, power-ups, tagging, visibility)
+│   │   ├── geo.ts           Polygon geometry for rectangles and drawn play areas
 │   │   ├── room.ts          A game room: members, chat/media relay, snapshots, registry
 │   │   ├── app.ts           WebSocket commands, HTTP media and GIF endpoints, timers
 │   │   ├── stats.ts         Route cleaning, stats, simplification, awards
 │   │   └── index.ts         Entry point
 │   ├── scripts/bot.ts       Fake player for solo testing
-│   └── test/                Unit and end-to-end tests
+│   ├── test/                Unit and end-to-end tests
+│   └── eslint.config.mjs, .prettierrc.json   Lint and format config
 └── ios/
     ├── project.yml               XcodeGen definition for the app and extension
+    ├── .swiftlint.yml, .swift-format   Lint and format config
     ├── HideNSeekLiveActivity/     Lock Screen and Dynamic Island layouts
     ├── Shared/                   Activity data shared by the app and extension
     └── HideNSeek/
@@ -255,6 +330,8 @@ hidenseek/
         ├── GameLiveActivity.swift    Starts, updates, and ends the Live Activity
         ├── Models.swift              Data types shared with the server's JSON
         ├── HomeView / LobbyView / GameView / ChatView / ResultsView
+        ├── PlayAreaView.swift         Play-area editor: circle, rectangle, or drawn boundary
+        ├── PowerupsView.swift         Power-ups settings page, in-game power-up sheet, status labels
         ├── LocationService.swift     Gameplay tracking and one-time map location
         ├── Media.swift               Lossless photo/video handling, uploads, Photos saving
         └── ProfileStore / ChatStore / Storage   On-device storage
@@ -265,6 +342,7 @@ hidenseek/
 - Location is only shared during an active game, and only with players in that game.
 - Your name, color and photo are stored on your phone. A small 128 px version of your photo is sent to the server when you join and held in memory only until the game is cleaned up.
 - Chat, photos, videos, routes, and past games are stored on the phones. The server never writes them to disk.
+- Power-ups that hide or move a hider (Ghost, Decoy) are applied on the server, so seekers' phones never receive the real position for that ping.
 - The server keeps a game in memory for about 30 minutes after it ends (so everyone can fetch results), then deletes it. Restart snapshots exist only as encrypted blobs on the players' phones.
 - Server logs contain no coordinates, names, or message contents.
 - Photos and videos have GPS metadata removed before sending.
@@ -278,10 +356,14 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 - **Live Activities use local updates.** iOS displays the countdown from the last synced deadline, even when the app is suspended. Phase changes, pauses, and early endings update when the app receives game state. Open the app if the activity asks you to sync. A free Personal Team can run this build. Server-driven ActivityKit push updates require the paid Apple Developer Program.
 - **Location and battery.** Continuous tracking starts when the phone receives active game state and stops when the game ends or you leave. Keep the app open until the game starts so tracking is ready before you lock the phone. The play-area editor's **Use my location** button requests a single fix. During play, the app uses a 10 m movement filter and sends live position and speed at most once every 5 seconds. If no new fix arrives, the running app resends its last fix after about 15–20 seconds.
 - **The GIPHY beta key** has a low hourly request limit, which is fine for a small group.
+- **Drawn play areas** are scaled toward their area centroid when the zone shrinks. For an unusual shape like a crescent, the centroid can sit outside the shape, so the shrunken copy can drift partly outside the original outline. Rectangles and ordinary shapes aren't affected.
+- **The iOS CI build** needs a GitHub runner with Xcode 27 or later, because the Live Activity uses an iOS 27 SDK API.
 - Lossless media means large files. Videos have no size limit in the app, but the free server rejects single files over 150 MB.
 
 ## Not built yet
 
+- Freehand drawing of the play area (boundaries are drawn by tapping corners)
+- Moving the zone's center between shrinks
 - Animated replay of a finished game (the full-resolution routes are kept, so it can be added)
 - Players choosing their own role in the lobby
 - Phones backfilling missed chat from each other
