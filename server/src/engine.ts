@@ -58,6 +58,7 @@ export interface Settings {
   polygon?: LL[]; // corners of a rectangle or drawn boundary
   allowLateJoin: boolean;
   lateJoinRole: 'hider' | 'seeker';
+  rolePick: boolean; // players choose hider or seeker for themselves in the lobby
   chatEnabled: boolean;
   mediaEnabled: boolean;
   showTeamSpeed: boolean; // teammates' live speed
@@ -88,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shape: 'circle',
   allowLateJoin: true,
   lateJoinRole: 'seeker',
+  rolePick: false,
   chatEnabled: true,
   mediaEnabled: true,
   showTeamSpeed: true,
@@ -133,6 +135,7 @@ export function sanitizeSettings(p: any): Partial<Settings> {
     'warnSeekers',
     'hiderSelfTag',
     'allowLateJoin',
+    'rolePick',
     'chatEnabled',
     'mediaEnabled',
     'showTeamSpeed',
@@ -281,6 +284,20 @@ export class GameEngine {
       p.startRole = role;
       if (this.chargesMode()) p.charges = Math.max(p.charges, this.settings.powerupCharges); // late joiner
     }
+  }
+
+  /**
+   * A player picks their own role in the lobby, when the leader allows it.
+   * Only hider or seeker (or back to unassigned). A referee keeps the role the leader gave them.
+   */
+  chooseRole(id: string, role: Role): void {
+    const p = this.players.get(id);
+    if (!p) throw new Error('no such player');
+    if (this.status !== 'lobby') throw new Error('roles can only be chosen before the game starts');
+    if (!this.settings.rolePick) throw new Error('the leader assigns roles in this game');
+    if (role !== 'hider' && role !== 'seeker' && role !== 'unassigned') throw new Error('you can only choose hider or seeker');
+    if (p.role === 'referee' && !p.isLeader) throw new Error('the leader made you a referee');
+    p.role = role;
   }
 
   /** Remove a player (leave or kick). May end the game if it was the last hider. */

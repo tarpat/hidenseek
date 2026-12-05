@@ -26,6 +26,7 @@ struct GameSettings: Codable, Equatable {
     var polygon: [LatLng]?
     var allowLateJoin: Bool
     var lateJoinRole: String
+    var rolePick: Bool?  // players choose their own role in the lobby. Optional so older servers still decode.
     var chatEnabled: Bool
     var mediaEnabled: Bool
     var showTeamSpeed: Bool
@@ -55,6 +56,10 @@ struct GameSettings: Codable, Equatable {
         }
     }
 
+    var playersPickRoles: Bool {
+        get { rolePick ?? false }
+        set { rolePick = newValue }
+    }
     var showSeekersToHiders: Bool {
         get { hidersSeeSeekers ?? false }
         set { hidersSeeSeekers = newValue }
@@ -112,6 +117,7 @@ struct GameSettings: Codable, Equatable {
             case "hiderSelfTag": return toggle("Hider self-tagging", hiderSelfTag)
             case "allowLateJoin": return toggle("Late joining", allowLateJoin)
             case "lateJoinRole": return "Late joiners become \(lateJoinRole)s"
+            case "rolePick": return playersPickRoles ? "Players choose their own role" : "The leader assigns roles"
             case "chatEnabled": return toggle("Chat", chatEnabled)
             case "mediaEnabled": return toggle("Photos and videos", mediaEnabled)
             case "showTeamSpeed": return toggle("Teammate speed", showTeamSpeed)

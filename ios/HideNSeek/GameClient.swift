@@ -553,6 +553,7 @@ final class GameClient {
     // MARK: Leader & player commands
 
     func setRole(_ id: String, _ role: Role) { send(["type": "set_role", "playerId": id, "role": role.rawValue]) }
+    func chooseRole(_ role: Role) { send(["type": "choose_role", "role": role.rawValue]) }
     func assignRandom(seekers: Int) { send(["type": "assign_random", "seekers": seekers]) }
     func startGame() { send(["type": "start"]) }
     func endGame() { send(["type": "end"]) }

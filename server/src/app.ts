@@ -395,6 +395,11 @@ export function createApp(opts: AppOptions = {}) {
           eng.setRole(m.playerId, m.role);
           break;
         }
+        case 'choose_role': {
+          if (!ROLES.includes(m.role)) throw new Error('bad role');
+          eng.chooseRole(member.id, m.role);
+          break;
+        }
         case 'assign_random': {
           needLeader();
           if (eng.status !== 'lobby') throw new Error('roles can only be randomized before the game starts');
@@ -488,7 +493,7 @@ export function createApp(opts: AppOptions = {}) {
         default:
           return;
       }
-      // set_role / assign_random fall through to here
+      // set_role / choose_role / assign_random fall through to here
       room.stateDirty = true;
       room.pushStates();
       room.snapshotDirty = true;

@@ -15,6 +15,16 @@ struct LobbyView: View {
         if !roles.contains(.seeker) { return "Need at least one seeker" }
         return nil
     }
+    private var rolePickOn: Bool { client.state?.settings.playersPickRoles ?? false }
+    /// Players pick hider or seeker for themselves when the leader allows it. A referee keeps that role,
+    /// and the leader already sets their own role from the player list.
+    private var canPickOwnRole: Bool { rolePickOn && !client.isLeader && client.myRole != .referee }
+    private var roleCounts: String {
+        let hiders = roster.filter { $0.role == .hider }.count
+        let seekers = roster.filter { $0.role == .seeker }.count
+        let open = roster.filter { $0.role == .unassigned }.count
+        return "\(hiders) hider\(hiders == 1 ? "" : "s") · \(seekers) seeker\(seekers == 1 ? "" : "s")" + (open > 0 ? " · \(open) undecided" : "")
+    }
 
     var body: some View {
         NavigationStack {
@@ -34,10 +44,23 @@ struct LobbyView: View {
                                 .accessibilityLabel("Share join code")
                         }
                     }
-                    HStack {
-                        Text("Your role")
-                        Spacer()
-                        Text(client.myRole.label).bold().foregroundStyle(client.myRole.tint)
+                    if canPickOwnRole {
+                        Picker("Your role", selection: Binding(get: { client.myRole }, set: { client.chooseRole($0) })) {
+                            if client.myRole == .unassigned { Text("Choose…").tag(Role.unassigned) }
+                            Text("Hider").tag(Role.hider)
+                            Text("Seeker").tag(Role.seeker)
+                        }
+                        .tint(client.myRole.tint)
+                    } else {
+                        HStack {
+                            Text("Your role")
+                            Spacer()
+                            Text(client.myRole.label).bold().foregroundStyle(client.myRole.tint)
+                        }
+                    }
+                } footer: {
+                    if canPickOwnRole {
+                        Text("The leader lets everyone pick a side. They can still change your role.")
                     }
                 }
 
@@ -46,9 +69,26 @@ struct LobbyView: View {
                 }
 
                 if client.isLeader, let s = client.state?.settings {
-                    Section("Roles") {
+                    Section {
+                        Toggle(
+                            "Players choose their roles",
+                            isOn: Binding(
+                                get: { s.playersPickRoles },
+                                set: { on in
+                                    var next = s
+                                    next.playersPickRoles = on
+                                    client.updateSettings(next, from: s)
+                                }))
                         Stepper("Seekers: \(seekers)", value: $seekers, in: 1...max(1, roster.count))
                         Button("Randomize roles") { client.assignRandom(seekers: seekers) }
+                    } header: {
+                        Text("Roles")
+                    } footer: {
+                        if s.playersPickRoles {
+                            Text("Everyone picks hider or seeker. \(roleCounts). You can still change anyone's role.")
+                        } else {
+                            Text("You assign roles. Turn on to let players pick their own side.")
+                        }
                     }
                     Section("Game setup") {
                         NavigationLink {
@@ -71,7 +111,12 @@ struct LobbyView: View {
                         }
                     }
                 } else {
-                    Section { Text("Keep the app open until the leader starts the game.").foregroundStyle(.secondary) }
+                    Section {
+                        if rolePickOn { Text(roleCounts).font(.subheadline.bold()) }
+                        let pickFirst = rolePickOn && client.myRole == .unassigned
+                        Text((pickFirst ? "Pick a role above, then keep" : "Keep") + " the app open until the leader starts the game.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .navigationTitle("Lobby")

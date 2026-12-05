@@ -314,6 +314,17 @@ test('lobby: random roles, late join, kick, leave, leader hand-over, bad input',
     await until(() => L.state.roster.every((p: any) => p.role !== 'unassigned'));
     assert.equal(L.state.roster.filter((p: any) => p.role === 'seeker').length, 2);
 
+    // players choose their own role once the leader allows it
+    const [P1] = others;
+    await P1.expectError(() => P1.send({ type: 'choose_role', role: 'hider' }), /leader assigns/);
+    L.send({ type: 'update_settings', patch: { rolePick: true } });
+    await until(() => P1.state?.settings.rolePick === true, 2000, 'rolePick on');
+    P1.send({ type: 'choose_role', role: 'hider' });
+    await until(() => L.state.roster.find((p: any) => p.id === P1.id)?.role === 'hider', 2000, 'choose_role');
+    assert.equal(P1.state.role, 'hider');
+    await P1.expectError(() => P1.send({ type: 'choose_role', role: 'referee' }), /hider or seeker/);
+    L.send({ type: 'update_settings', patch: { rolePick: false } });
+
     const bad = await Client.connect(port);
     bad.send({ type: 'join', code: 'ZZZZZZ', name: 'x' });
     await until(() => bad.errorCount() > 0);
