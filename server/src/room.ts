@@ -33,6 +33,7 @@ export interface Member {
   joinedAt: number;
   disconnectedAt: number;
   trackDone: boolean;
+  lastState?: string; // last state sent to the current socket, without serverTime; cleared when the socket changes
 }
 
 export const TEXT_TTL_MS = 10 * 60_000;
@@ -117,8 +118,21 @@ export class Room {
     };
   }
 
+  /**
+   * Sends each connected member their state, skipping anyone whose view hasn't changed since the
+   * last one they got (each message wakes a phone's radio). Clear a member's `lastState` to make
+   * sure they get the next one.
+   */
   pushStates(): void {
-    for (const id of this.connectedIds()) this.send(id, this.stateFor(id));
+    for (const id of this.connectedIds()) {
+      const m = this.members.get(id)!;
+      const state = this.stateFor(id);
+      const { serverTime: _t, ...view } = state;
+      const key = JSON.stringify(view);
+      if (key === m.lastState) continue;
+      m.lastState = key;
+      this.send(id, state);
+    }
     this.lastStatePush = this.now();
     this.stateDirty = false;
   }

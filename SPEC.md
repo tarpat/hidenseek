@@ -116,7 +116,7 @@ All editable before and during the game. The server clamps values to sane ranges
 | End-of-game awards | on | |
 | Play area | unset (circle, 500 m) | Circle, rectangle or drawn shape (section 1.4) |
 | Shrinking zone | off | First shrink 10 min, every 5 min, −25%, min 50 m (section 1.4) |
-| Power-ups | off | All 7 allowed, starting charges mode, 2 charges (section 1.8). Set on a separate **Power-ups** page |
+| Power-ups | off | All 7 allowed, starting charges mode, 2 charges, 1 min cooldown each (section 1.8). Set on a separate **Power-ups** page |
 
 Timing values use hours, minutes, and seconds wheels. Other connected players receive a notification when the leader changes a rule or the play area.
 
@@ -140,18 +140,18 @@ Optional and off by default. The leader turns them on and chooses which are allo
 
 | Power-up | Team | Effect |
 |---|---|---|
-| Decoy | Hiders | In the next ping seekers receive, this hider appears 50–120 m from their real spot (kept inside the zone when possible) |
+| Decoy | Hiders | The hider taps a spot on a map (inside the zone, if one is set). In the next ping seekers receive, they appear there. Only that hider sees the spot on their map. If the zone has shrunk past it by the ping, or no spot was sent (older apps), a random spot 50–120 m from their real one is used, kept inside the zone when possible |
 | Ghost | Hiders | Left out of the next ping seekers receive. Once per game |
 | Radar | Hiders | See every seeker live for 30 s |
-| Zone delay | Hiders | Push the next shrink, and every later one, back 2 min. Needs a shrink to be coming |
+| Zone delay | Hiders | Push the next shrink, and every later one, back 2 min. Needs a shrink to be coming. Not offered in the game when the shrinking zone is off |
 | Pulse | Seekers | An immediate ping that only seekers (and referees) receive |
 | Proximity sense | Seekers | Is any hider within 150 m of you? |
 | Freeze | Seekers | Every hider is visible live to seekers for 60 s. One at a time |
 
-**Rules for every power-up:** usable only during the hunt (not the head start, not while paused), only by the right team, only if allowed. Each use costs **one charge**, and a player waits **1 minute** between uses. Ghost and Decoy can't both be armed at once. Converting a hider clears their armed Ghost or Decoy and their Radar. Charges are kept after conversion.
+**Rules for every power-up:** usable only during the hunt (not the head start, not while paused), only by the right team, only if allowed. Each use costs **one charge**. Each power-up has its own **cooldown** (default 1 minute, 0–60 min, set per power-up by the leader): after using one, a player waits that long before using the same one again, while their other power-ups stay available. A cooldown change applies from the next use. Ghost and Decoy can't both be armed at once. Converting a hider clears their armed Ghost or Decoy and their Radar. Charges are kept after conversion.
 
 **Charges**, by the leader's choice of mode:
-- **Starting charges:** everyone gets 1–10 (default 2) at the start. Late joiners and a mid-game switch to this mode top players up to that number.
+- **Starting charges:** everyone gets 1–10 (default 2) at the start. Late joiners and a mid-game switch to this mode top players up to that number. Changing the number mid-game gives or takes the difference from everyone (never below 0), so charges already spent stay spent.
 - **Earned:** a seeker gets one per tag. Every hider still free at a scheduled hunt ping gets one.
 - **Map pickups** (needs a play area): during the hunt the server keeps 2–6 spots inside the zone (about one per 3 players), spawning a new one every 2 minutes. Spots are placed away from the edge (inside 85% of a circle's radius, or up to 15 m in from a polygon's edge). Walking within **20 m** (allowing up to 10 m of GPS error) claims one charge. Spots the shrinking zone closes over disappear.
 
@@ -268,7 +268,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | `set_role`, `assign_random`, `update_settings` | Leader only |
 | `choose_role {role}` | Pick your own role (`hider`, `seeker` or `unassigned`). Lobby only, and only when the leader turned on `rolePick` |
 | `set_geofence {shape: "circle", lat, lng, radius}` or `{shape: "rectangle" \| "polygon", points}` | Leader only. Outlines are validated and the server works out their center and size |
-| `use_powerup {power}` | Use a power-up (section 1.8) |
+| `use_powerup {power, lat?, lng?}` | Use a power-up (section 1.8). `lat`/`lng` are where a Decoy should appear |
 | `start`, `end`, `pause`, `resume`, `manual_ping`, `force_seeker`, `kick` | Leader only |
 | `tag {hiderId}`, `self_tag` | Tagging |
 | `chat {id, channel, kind, body, mediaId, mime, size}`, `chat_received {id}` | Send a message and acknowledge one |
@@ -279,7 +279,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | Message | Purpose |
 |---|---|
 | `joined {code, playerId, token, epoch}` | Entry confirmed |
-| `state` | The player's filtered view of the game (section 4.4): includes `zone` and, when power-ups are on, `powerups {charges, cooldownUntil, ghostUsed, ghostPending, decoyPending, radarUntil, freezeUntil, pickups}`. Sent immediately on structural changes and at most every 2 s for live positions |
+| `state` | The player's filtered view of the game (section 4.4): includes `zone` and, when power-ups are on, `powerups {charges, cooldownUntil, ghostUsed, ghostPending, decoyPending, radarUntil, freezeUntil, pickups}`. Sent immediately on structural changes and at most every 5 s for live positions, and only to players whose view changed (a reconnecting phone always gets one) |
 | `event` | Game lifecycle, pings, conversions, boundary events, zone shrinks, power-up uses, pickups, and settings changes. Settings changes go to the other players. An event with an `audience` (a Pulse ping) goes only to that team and referees |
 | `avatars` | Map of player id to small photo |
 | `chat`, `chat_ack` | An incoming message, and confirmation that the server took yours |
@@ -389,16 +389,17 @@ The root view picks the screen from the game state: Home (no game), a connecting
 
 ### 5.3 Location and background operation
 
-- The app asks for When In Use, then Always. The play-area editor requests a single fix when the leader taps **Use my location**. The continuous background session (`UIBackgroundModes: location`) starts when the app receives active game state and stops when the game ends or the player leaves.
+- The app asks for When In Use, then Always. The play-area editor requests a single fix when the leader taps **Use my location**. The continuous background session (`UIBackgroundModes: location`) starts when the app receives active game state and stops when the game ends or the player leaves. Referees don't run it, since the server never shows a referee's position; it stops or starts if the leader changes a player's role to or from referee mid-game.
 - An iPhone suspended in the lobby may miss the start event while locked. On return to the foreground, the app rejoins to fetch current state and starts tracking if the game is active.
-- Location uses best accuracy and a 10 m distance filter. The app waits at least 5 seconds between live reports. When fixes are sparse, a timer resends the last fix and records a stationary track point every 5 seconds during the game.
+- Location uses 10 m accuracy (`kCLLocationAccuracyNearestTenMeters`; route stats drop fixes worse than 25 m anyway) and a 10 m distance filter. It drops to 100 m accuracy while the game is paused and for seekers during the head start, switching back about 30 seconds before the hunt so the first ping has a precise seeker position. The app waits at least 5 seconds between live reports. When fixes are sparse, a timer resends the last fix and records a stationary track point every 5 seconds during the game.
 - If location permission is denied, the HUD warns that the player will be removed as a hider.
+- If the player has turned **Precise Location** off, fixes are only accurate to a few kilometres, so route points are dropped and pings show them in the wrong place. When the game starts (or the app returns to the foreground during it), the app asks once per game for precise location for the session (`requestTemporaryFullAccuracyAuthorization`). If the player still declines, an orange banner and a HUD line warn them, and tapping the banner asks again. Referees aren't asked.
 
 ### 5.4 Connection handling
 
 - The session (code, token, server, player id) is saved so killing the app and reopening it rejoins the game.
 - Reconnect uses exponential backoff (up to 15 s). A fresh create or join that can't reach the server gives up after 3 tries with a clear message.
-- A 10-second timer sends `ping`. If no `pong` arrives for 35 seconds the app drops the socket and reconnects, which catches half-dead connections iOS doesn't report.
+- Any message from the server counts as a sign of life. A 10-second timer sends `ping` only when nothing has arrived for 15 seconds; if nothing arrives for 35 seconds the app drops the socket and reconnects, which catches half-dead connections iOS doesn't report.
 - Countdowns are computed from server timestamps and a measured clock offset, never from local timers alone.
 
 ### 5.5 Local storage
@@ -430,7 +431,7 @@ The app saves and uploads new route points about every 30 seconds during play. I
 
 ### 5.7 Permissions
 
-Location (When In Use and Always), local network (development), notifications, camera, microphone, and Photos (add-only). Each has a plain-language reason in `Info.plist`, generated from `project.yml`.
+Location (When In Use and Always, plus a temporary precise-location reason in `NSLocationTemporaryUsageDescriptionDictionary`), local network (development), notifications, camera, microphone, and Photos (add-only). Each has a plain-language reason in `Info.plist`, generated from `project.yml`.
 
 ### 5.8 Project generation
 

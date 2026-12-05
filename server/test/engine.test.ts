@@ -378,12 +378,64 @@ test('power-ups: off by default, gated by role, head start, charges and cooldown
   assert.throws(() => g.usePowerup('S1', 'radar'), /only hiders/);
   assert.throws(() => g.usePowerup('S1', 'nope'), /turned off/);
   g.usePowerup('S1', 'sense');
-  assert.throws(() => g.usePowerup('S1', 'pulse'), /recharging/);
-  clock.advance(MIN);
-  g.usePowerup('S1', 'sense');
+  assert.throws(() => g.usePowerup('S1', 'sense'), /recharging/);
+  g.usePowerup('S1', 'pulse'); // each power-up has its own cooldown
   clock.advance(MIN);
   assert.throws(() => g.usePowerup('S1', 'sense'), /no power-up charges/);
   assert.equal(g.viewFor('S1').powerups!.charges, 0);
+});
+
+test('power-ups: each power-up uses its own cooldown from settings, shifted by pauses', () => {
+  const { g, clock } = startHunt({ powerupCharges: 5 });
+  g.updateSettings({ powerupCooldownsMs: { sense: 3 * MIN } } as any);
+  assert.equal(g.settings.powerupCooldownsMs.pulse, MIN); // a partial patch keeps the others
+  const t0 = clock.now();
+  g.usePowerup('S1', 'sense');
+  const cd = g.viewFor('S1').powerups!.cooldowns;
+  assert.equal(cd.sense, t0 + 3 * MIN);
+  assert.equal(cd.pulse, 0);
+  clock.advance(2 * MIN);
+  assert.throws(() => g.usePowerup('S1', 'sense'), /recharging/);
+  g.pause();
+  clock.advance(5 * MIN);
+  g.resume();
+  assert.throws(() => g.usePowerup('S1', 'sense'), /recharging/);
+  clock.advance(MIN);
+  g.usePowerup('S1', 'sense');
+  g.updateSettings({ powerupCooldownsMs: { pulse: 0 } } as any);
+  g.usePowerup('S1', 'pulse');
+  g.usePowerup('S1', 'pulse'); // no cooldown at all
+});
+
+test('power-ups: changing starting charges mid-game gives or takes the difference', () => {
+  const { g } = startHunt({ powerupCharges: 3 });
+  g.usePowerup('S1', 'pulse'); // S1 has 2 left
+  g.updateSettings({ powerupCharges: 5 });
+  assert.equal(g.viewFor('S1').powerups!.charges, 4);
+  assert.equal(g.viewFor('H1').powerups!.charges, 5);
+  g.updateSettings({ powerupCharges: 1 });
+  assert.equal(g.viewFor('S1').powerups!.charges, 0);
+  assert.equal(g.viewFor('H1').powerups!.charges, 1);
+  // Outside charges mode the setting doesn't touch anyone's charges.
+  g.updateSettings({ powerupMode: 'earned' });
+  g.updateSettings({ powerupCharges: 4 });
+  assert.equal(g.viewFor('H1').powerups!.charges, 1);
+});
+
+test('power-ups: snapshots keep per-power cooldowns and upgrade the old shared one', () => {
+  const { g, clock } = startHunt();
+  g.usePowerup('S1', 'sense');
+  const back = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())), clock.now);
+  assert.throws(() => back.usePowerup('S1', 'sense'), /recharging/);
+  const old = JSON.parse(JSON.stringify(g.toJSON()));
+  delete old.settings.powerupCooldownsMs;
+  for (const p of old.players) {
+    delete p.powerCooldowns;
+    if (p.id === 'H1') p.powerCooldownUntil = clock.now() + MIN;
+  }
+  const legacy = GameEngine.fromJSON(old, clock.now);
+  assert.equal(legacy.settings.powerupCooldownsMs.radar, MIN);
+  assert.throws(() => legacy.usePowerup('H1', 'radar'), /recharging/);
 });
 
 test('power-ups: leader can disable individual power-ups', () => {
@@ -419,6 +471,20 @@ test('power-ups: decoy shows seekers a fake spot 50-120 m away', () => {
   const d = haversineM(seen, truth);
   assert.ok(d >= 49 && d <= 121, `decoy offset ${d}`);
   assert.equal((seen as any).decoy, undefined, 'the real spot is not leaked');
+});
+
+test('power-ups: a hider can pick where the decoy appears, inside the play area', () => {
+  const { g } = startHunt(); // 200 m circle
+  assert.throws(() => g.usePowerup('H2', 'decoy', at(500)), /inside the play area/);
+  assert.equal(g.viewFor('H2').powerups!.charges, 3, 'a rejected spot costs nothing');
+  g.usePowerup('H2', 'decoy', at(-150));
+  assert.deepEqual(g.viewFor('H2').powerups!.decoyAt, { lat: at(-150).lat, lng: at(-150).lng });
+  assert.equal(g.viewFor('H1').powerups!.decoyAt, null, 'teammates are not told where it is');
+  assert.equal(g.viewFor('S1').powerups!.decoyAt, null);
+  g.manualPing();
+  const seen = g.viewFor('S1').lastPing!.positions.find((p) => p.id === 'H2')!;
+  assert.ok(haversineM(seen, at(-150)) < 0.5);
+  assert.equal(g.viewFor('H2').powerups!.decoyAt, null, 'used up by the ping');
 });
 
 test('power-ups: pulse is a seeker-only ping and uses up a pending ghost', () => {
@@ -541,4 +607,8 @@ test('power-ups: settings are sanitized', async () => {
     powerupCharges: 10,
     powerupsEnabled: true,
   });
+  assert.deepEqual(sanitizeSettings({ powerupCooldownsMs: { radar: 90_400, pulse: -5, freeze: 1e9, bogus: 1, sense: 'x' } }), {
+    powerupCooldownsMs: { radar: 90_000, pulse: 0, freeze: 3_600_000 },
+  });
+  assert.deepEqual(sanitizeSettings({ powerupCooldownsMs: [1, 2] }), {});
 });

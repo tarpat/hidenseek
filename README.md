@@ -97,11 +97,11 @@ The next zone shows as a dashed red outline, with a countdown in the top bar tha
 
 ## Power-ups
 
-When the leader turns power-ups on, each use costs one charge, and a player has to wait 1 minute between uses. Power-ups unlock when the head start ends. **Every use is announced to everyone** with a banner and a chat message. The server checks every use and applies its effect, so a modified app can't fake one.
+When the leader turns power-ups on, each use costs one charge. Each power-up has its own cooldown (1 minute by default, set per power-up by the leader) before the same player can use it again. Power-ups unlock when the head start ends. **Every use is announced to everyone** with a banner and a chat message. The server checks every use and applies its effect, so a modified app can't fake one.
 
 | Power-up | Team | Effect |
 |---|---|---|
-| Decoy | Hiders | At the next ping seekers see, you appear 50–120 m from your real spot |
+| Decoy | Hiders | Tap the map to pick a spot. At the next ping seekers see, you appear there |
 | Ghost | Hiders | You're left out of the next ping seekers see. Once per game. |
 | Radar | Hiders | See every seeker's live location for 30 seconds |
 | Zone delay | Hiders | Push the next zone shrink back 2 minutes (needs the shrinking zone) |
@@ -111,11 +111,11 @@ When the leader turns power-ups on, each use costs one charge, and a player has 
 
 Seekers' phones never receive a Ghosted or Decoyed hider's real position for that ping. Teammates, referees and the results screen see the true positions.
 
-In the game, the ⚡ button in the bottom bar shows your charges and opens your team's power-ups. A power-up that can't be used yet is greyed out with the reason, such as "Ready in 0:42". Small labels under the timer show active effects (Radar, Freeze, Ghost or Decoy ready).
+In the game, the yellow ⚡ button floating above the bottom bar shows your charges and opens your team's power-ups. A power-up that can't be used yet is greyed out with the reason, such as "Ready in 0:42". Small labels under the timer show active effects (Radar, Freeze, Ghost or Decoy ready).
 
 Players get charges in one of three ways, chosen by the leader:
 
-- **Starting charges:** everyone starts with the same number (1–10, 2 by default).
+- **Starting charges:** everyone starts with the same number (1–10, 2 by default). Changing it during a game gives or takes the difference from everyone.
 - **Earned:** seekers get a charge for each tag, and hiders get one for every scheduled ping they survive.
 - **Map pickups:** power-up spots appear inside the play area during the hunt (2–6 at a time, depending on the number of players, with a new one every 2 minutes). Walking within 20 m of a spot claims it. Spots the shrinking zone closes over disappear.
 

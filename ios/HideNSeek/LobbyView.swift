@@ -277,7 +277,11 @@ struct GameSettingsView: View {
         .navigationTitle("Game rules")
         .onChange(of: s) { old, new in client.updateSettings(new, from: old) }
         .sheet(item: $editingDuration) { setting in
-            GameDurationPicker(setting: setting, milliseconds: s[keyPath: setting.keyPath]) { milliseconds in
+            GameDurationPicker(
+                title: setting.rawValue, maximumHours: setting.maximumHours, allowsZero: setting.allowsZero,
+                note: setting == .offlineHider ? "Set to zero to turn off offline conversion." : nil,
+                milliseconds: s[keyPath: setting.keyPath]
+            ) { milliseconds in
                 s[keyPath: setting.keyPath] = milliseconds
             }
             .presentationDetents([.height(330), .large])
@@ -311,15 +315,22 @@ private enum GameDurationSetting: String, Identifiable {
     }
 }
 
-private struct GameDurationPicker: View {
+/// Hours, minutes and seconds wheels for a duration setting. Also used for power-up cooldowns.
+struct GameDurationPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var seconds: Int
-    private let setting: GameDurationSetting
+    private let title: String
+    private let maximumHours: Int
+    private let allowsZero: Bool
+    private let note: String?
     private let initialSeconds: Int
     private let save: (Double) -> Void
 
-    init(setting: GameDurationSetting, milliseconds: Double, save: @escaping (Double) -> Void) {
-        self.setting = setting
+    init(title: String, maximumHours: Int, allowsZero: Bool, note: String? = nil, milliseconds: Double, save: @escaping (Double) -> Void) {
+        self.title = title
+        self.maximumHours = maximumHours
+        self.allowsZero = allowsZero
+        self.note = note
         self.save = save
         initialSeconds = Int((milliseconds / 1000).rounded())
         _seconds = State(initialValue: initialSeconds)
@@ -329,18 +340,18 @@ private struct GameDurationPicker: View {
         NavigationStack {
             VStack(spacing: 4) {
                 HStack(spacing: 0) {
-                    wheel("Hours", unitSeconds: 3600, values: 0...setting.maximumHours)
+                    wheel("Hours", unitSeconds: 3600, values: 0...maximumHours)
                     wheel("Minutes", unitSeconds: 60, values: 0...lastSubhourValue)
                     wheel("Seconds", unitSeconds: 1, values: 0...lastSubhourValue)
                 }
-                if setting == .offlineHider {
-                    Text("Set to zero to turn off offline conversion.")
+                if let note {
+                    Text(note)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 12)
-            .navigationTitle(setting.rawValue)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -349,20 +360,20 @@ private struct GameDurationPicker: View {
                         if seconds != initialSeconds { save(Double(seconds) * 1000) }
                         dismiss()
                     }
-                    .disabled(seconds == 0 && !setting.allowsZero)
+                    .disabled(seconds == 0 && !allowsZero)
                 }
             }
         }
     }
 
-    private var lastSubhourValue: Int { seconds / 3600 == setting.maximumHours ? 0 : 59 }
+    private var lastSubhourValue: Int { seconds / 3600 == maximumHours ? 0 : 59 }
 
     private func wheel(_ title: String, unitSeconds: Int, values: ClosedRange<Int>) -> some View {
         let selection = Binding {
             unitSeconds == 3600 ? seconds / unitSeconds : (seconds / unitSeconds) % 60
         } set: { value in
             let current = unitSeconds == 3600 ? seconds / unitSeconds : (seconds / unitSeconds) % 60
-            seconds = min(setting.maximumHours * 3600, seconds + (value - current) * unitSeconds)
+            seconds = min(maximumHours * 3600, seconds + (value - current) * unitSeconds)
         }
         return VStack(spacing: 0) {
             Text(title).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)

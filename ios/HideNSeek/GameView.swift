@@ -23,10 +23,21 @@ struct GameView: View {
                         if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
                     }
                     .font(.footnote.bold()).padding(10).frame(maxWidth: .infinity).background(.red, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
+                } else if client.approximateLocation {
+                    Button("Precise Location is off, so your route isn't recorded and pings show you in the wrong place. Tap to turn it on.") {
+                        client.requestPreciseLocation()
+                    }
+                    .font(.footnote.bold()).padding(10).frame(maxWidth: .infinity).background(.orange, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
                 }
                 OOBWarning()
                 PowerupStatus()
                 Spacer()
+                if let p = client.state?.powerups, client.myRole == .hider || client.myRole == .seeker {
+                    HStack {
+                        Spacer()
+                        powerupButton(charges: p.charges)
+                    }
+                }
                 bottomBar
             }
             .padding(.horizontal, 10)
@@ -53,9 +64,6 @@ struct GameView: View {
         HStack(spacing: 10) {
             barButton("bubble.left.and.bubble.right.fill", badge: client.unread.values.reduce(0, +)) { showChat = true }
             barButton("person.3.fill") { showRoster = true }
-            if let p = client.state?.powerups, client.myRole == .hider || client.myRole == .seeker {
-                barButton("bolt.fill", badge: p.charges) { showPowerups = true }
-            }
             if client.myRole == .seeker {
                 Button {
                     showTag = true
@@ -82,6 +90,21 @@ struct GameView: View {
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .padding(.bottom, 4)
+    }
+
+    /// Floats over the map above the bottom bar, so the bar stays short enough for the Tag button.
+    private func powerupButton(charges: Int) -> some View {
+        Button {
+            showPowerups = true
+        } label: {
+            Image(systemName: "bolt.fill").font(.title2.bold()).foregroundStyle(.black).frame(width: 54, height: 54)
+                .background(.yellow, in: Circle())
+                .overlay(Circle().stroke(.white, lineWidth: 2)).shadow(radius: 4)
+                .overlay(alignment: .topTrailing) {
+                    if charges > 0 { Text("\(charges)").font(.caption.bold()).padding(6).background(.red, in: Circle()).foregroundStyle(.white).offset(x: 4, y: -4) }
+                }
+        }
+        .accessibilityLabel("Power-ups, \(charges) charge\(charges == 1 ? "" : "s")")
     }
 
     private func barButton(_ icon: String, badge: Int = 0, action: @escaping () -> Void) -> some View {
@@ -123,20 +146,10 @@ struct GameMap: View {
         let liveIDs = Set((s?.live ?? []).map(\.id))
         Map(position: $camera) {
             UserAnnotation()
-            if let g = s?.settings, g.areaShape != .circle, let poly = s?.zone?.polygon ?? g.polygon, poly.count >= 3 {
-                MapPolygon(coordinates: poly.map(\.coordinate)).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
-                // Preview of the next, smaller zone
-                if let next = s?.zone?.nextPolygon {
-                    MapPolygon(coordinates: next.map(\.coordinate)).foregroundStyle(.clear)
-                        .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                }
-            } else if let g = s?.settings, let c = g.center {
-                MapCircle(center: c.coordinate, radius: s?.zone?.radiusM ?? g.radiusM).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
-                // Preview of the next, smaller zone
-                if let next = s?.zone?.nextRadiusM {
-                    MapCircle(center: c.coordinate, radius: next).foregroundStyle(.clear)
-                        .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
-                }
+            ZoneContent(state: s)
+            // Where your armed Decoy will show you to seekers (only you are told)
+            if let d = s?.powerups?.decoyAt {
+                Annotation("Your decoy", coordinate: d.coordinate) { DecoyMarker() }
             }
             // Live positions shared with this player
             ForEach((s?.live ?? []).filter { $0.id != client.myID }) { p in
@@ -218,6 +231,8 @@ struct HUDView: View {
                         if client.status != "Connected" { Text(client.status).font(.caption2).foregroundStyle(.orange) }
                         if client.locationStatus == .denied || client.locationStatus == .restricted {
                             Text("Location is off!").font(.caption2.bold()).foregroundStyle(.red)
+                        } else if client.approximateLocation {
+                            Text("Location is approximate!").font(.caption2.bold()).foregroundStyle(.orange)
                         }
                     }
                 }
@@ -325,5 +340,26 @@ struct RosterSheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// The play area and, when it's about to shrink, a dashed preview of the next zone.
+struct ZoneContent: MapContent {
+    let state: GameState?
+
+    var body: some MapContent {
+        if let g = state?.settings, g.areaShape != .circle, let poly = state?.zone?.polygon ?? g.polygon, poly.count >= 3 {
+            MapPolygon(coordinates: poly.map(\.coordinate)).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
+            if let next = state?.zone?.nextPolygon {
+                MapPolygon(coordinates: next.map(\.coordinate)).foregroundStyle(.clear)
+                    .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+            }
+        } else if let g = state?.settings, let c = g.center {
+            MapCircle(center: c.coordinate, radius: state?.zone?.radiusM ?? g.radiusM).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
+            if let next = state?.zone?.nextRadiusM {
+                MapCircle(center: c.coordinate, radius: next).foregroundStyle(.clear)
+                    .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+            }
+        }
     }
 }

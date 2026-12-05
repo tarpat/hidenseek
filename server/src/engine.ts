@@ -25,7 +25,8 @@ export const POWER_ROLE: Record<Power, 'hider' | 'seeker'> = {
 };
 export const isPower = (x: unknown): x is Power => typeof x === 'string' && (POWERS as readonly string[]).includes(x);
 
-export const POWERUP_COOLDOWN_MS = 60_000; // between any two uses by one player
+export const POWERUP_COOLDOWN_MS = 60_000; // default wait before a player can use the same power-up again
+export const MAX_POWERUP_COOLDOWN_MS = 3_600_000;
 export const RADAR_MS = 30_000;
 export const FREEZE_MS = 60_000;
 export const ZONE_DELAY_MS = 2 * 60_000;
@@ -75,6 +76,7 @@ export interface Settings {
   powerups: Power[]; // which power-ups are allowed
   powerupMode: PowerupMode; // charges: start with N; earned: tags and surviving pings; pickups: walk to loot spots
   powerupCharges: number; // starting charges in 'charges' mode
+  powerupCooldownsMs: Record<Power, number>; // per power-up: wait after using it before that power-up works again
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -105,6 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   powerups: [...POWERS],
   powerupMode: 'charges',
   powerupCharges: 2,
+  powerupCooldownsMs: Object.fromEntries(POWERS.map((k) => [k, POWERUP_COOLDOWN_MS])) as Record<Power, number>,
 };
 
 /** Validate and clamp a settings patch from a client. Unknown keys are dropped. */
@@ -129,6 +132,16 @@ export function sanitizeSettings(p: any): Partial<Settings> {
   num('shrinkMinRadiusM', 10, 50_000);
   num('powerupCharges', 1, 10);
   if (typeof out.powerupCharges === 'number') out.powerupCharges = Math.round(out.powerupCharges);
+  const cd = p.powerupCooldownsMs;
+  if (cd && typeof cd === 'object' && !Array.isArray(cd)) {
+    // Partial patches are fine: updateSettings merges them over the current cooldowns. Whole seconds only.
+    const ok: Partial<Record<Power, number>> = {};
+    for (const k of POWERS) {
+      const v = cd[k];
+      if (typeof v === 'number' && Number.isFinite(v)) ok[k] = Math.round(Math.min(MAX_POWERUP_COOLDOWN_MS, Math.max(0, v)) / 1000) * 1000;
+    }
+    if (Object.keys(ok).length) out.powerupCooldownsMs = ok;
+  }
   if (Array.isArray(p.powerups)) out.powerups = POWERS.filter((k) => p.powerups.includes(k));
   if (p.powerupMode === 'charges' || p.powerupMode === 'earned' || p.powerupMode === 'pickups') out.powerupMode = p.powerupMode;
   for (const k of [
@@ -176,10 +189,11 @@ export interface EPlayer {
   convertedAt?: number;
   convertedBy?: string;
   charges: number;
-  powerCooldownUntil?: number;
+  powerCooldowns?: Partial<Record<Power, number>>; // when each power-up can be used again
   ghostUsed?: boolean;
   ghostPending?: boolean; // left out of the next ping seekers see
   decoyPending?: boolean; // shown at a fake spot in the next ping seekers see
+  decoyAt?: { lat: number; lng: number }; // the spot the hider picked for it, if any
   radarUntil?: number; // sees seekers live until then
 }
 
@@ -321,15 +335,23 @@ export class GameEngine {
   }
 
   updateSettings(patch: Partial<Settings>): (keyof Settings)[] {
+    if (patch.powerupCooldownsMs) patch = { ...patch, powerupCooldownsMs: { ...this.settings.powerupCooldownsMs, ...patch.powerupCooldownsMs } };
     const changed = (Object.keys(patch) as (keyof Settings)[]).filter((key) => {
       if (key === 'center') {
         return patch.center?.lat !== this.settings.center?.lat || patch.center?.lng !== this.settings.center?.lng;
       }
-      if (Array.isArray(patch[key])) return JSON.stringify(patch[key]) !== JSON.stringify(this.settings[key]);
+      if (typeof patch[key] === 'object') return JSON.stringify(patch[key]) !== JSON.stringify(this.settings[key]);
       return patch[key] !== this.settings[key];
     });
     if (!changed.length) return changed;
+    const wasChargesMode = this.chargesMode();
+    const oldCharges = this.settings.powerupCharges;
     this.settings = { ...this.settings, ...patch };
+    if (this.status === 'active' && wasChargesMode && this.chargesMode() && changed.includes('powerupCharges')) {
+      // Changing the starting charges mid-game gives or takes the difference, so charges already spent stay spent.
+      const delta = this.settings.powerupCharges - oldCharges;
+      for (const p of this.players.values()) p.charges = Math.max(0, p.charges + delta);
+    }
     if (this.status === 'active' && (changed.includes('powerupsEnabled') || changed.includes('powerupMode'))) {
       // Turning on charges mid-game hands out the starting charges; leaving pickups mode clears the map.
       if (this.chargesMode()) for (const p of this.players.values()) p.charges = Math.max(p.charges, this.settings.powerupCharges);
@@ -395,7 +417,7 @@ export class GameEngine {
       if (p.loc) p.loc.at += d;
       if (p.oobSince !== undefined) p.oobSince += d;
       if (p.radarUntil) p.radarUntil += d;
-      if (p.powerCooldownUntil) p.powerCooldownUntil += d;
+      for (const k of POWERS) if (p.powerCooldowns?.[k]) p.powerCooldowns[k]! += d;
     }
     const e: GameEvent = { type: 'resumed', at: t };
     this.events.push(e);
@@ -544,8 +566,11 @@ export class GameEngine {
         pos.ghost = true;
         p.ghostPending = false;
       } else if (p.role === 'hider' && p.decoyPending) {
-        pos.decoy = this.decoySpot(p.loc);
+        // The hider's chosen spot, unless the zone has since shrunk past it: then a random believable one.
+        const chosen = p.decoyAt && (!this.hasZone() || this.zoneEdgeDistM(p.decoyAt) <= 0) ? p.decoyAt : undefined;
+        pos.decoy = chosen ?? this.decoySpot(p.loc);
         p.decoyPending = false;
+        p.decoyAt = undefined;
       }
       positions.push(pos);
     }
@@ -583,7 +608,7 @@ export class GameEngine {
     return this.settings.powerupsEnabled && this.settings.powerupMode === 'pickups' && this.hasZone();
   }
 
-  usePowerup(id: string, power: unknown): GameEvent[] {
+  usePowerup(id: string, power: unknown, spot?: { lat: number; lng: number }): GameEvent[] {
     const p = this.players.get(id);
     const s = this.settings;
     if (this.status !== 'active' || this.paused) throw new Error('power-ups only work during the game');
@@ -594,7 +619,7 @@ export class GameEngine {
     const t = this.now();
     if (t < this.huntStartsAt) throw new Error('power-ups unlock when the head start ends');
     if (p.charges < 1) throw new Error('no power-up charges left');
-    if ((p.powerCooldownUntil ?? 0) > t) throw new Error('power-ups are recharging');
+    if ((p.powerCooldowns?.[power] ?? 0) > t) throw new Error('that power-up is recharging');
 
     // Everyone is told who used what. Only Proximity sense's result stays with the seekers.
     const e: Extract<GameEvent, { type: 'powerup' }> = { type: 'powerup', at: t, playerId: id, power };
@@ -608,7 +633,9 @@ export class GameEngine {
         break;
       case 'decoy':
         if (p.decoyPending || p.ghostPending) throw new Error('you already have a ping trick ready');
+        if (spot && this.hasZone() && this.zoneEdgeDistM(spot) > 0) throw new Error('put the decoy inside the play area');
         p.decoyPending = true;
+        p.decoyAt = spot ? { lat: spot.lat, lng: spot.lng } : undefined;
         break;
       case 'radar':
         p.radarUntil = t + RADAR_MS;
@@ -634,7 +661,7 @@ export class GameEngine {
         break;
     }
     p.charges--;
-    p.powerCooldownUntil = t + POWERUP_COOLDOWN_MS;
+    p.powerCooldowns = { ...p.powerCooldowns, [power]: t + (s.powerupCooldownsMs?.[power] ?? POWERUP_COOLDOWN_MS) };
     this.events.push(e);
     if (power === 'pulse') extra.push(this.makePing(true));
     return [e, ...extra];
@@ -831,10 +858,13 @@ export class GameEngine {
       powerups: s.powerupsEnabled
         ? {
             charges: me.charges,
-            cooldownUntil: me.powerCooldownUntil ?? 0,
+            cooldowns: Object.fromEntries(POWERS.map((k) => [k, me.powerCooldowns?.[k] ?? 0])),
+            // Older apps show one shared cooldown: the latest of them.
+            cooldownUntil: Math.max(0, ...POWERS.map((k) => me.powerCooldowns?.[k] ?? 0)),
             ghostUsed: !!me.ghostUsed,
             ghostPending: !!me.ghostPending,
             decoyPending: !!me.decoyPending,
+            decoyAt: me.decoyPending ? (me.decoyAt ?? null) : null, // only ever sent to the hider who placed it
             radarUntil: me.radarUntil ?? 0,
             freezeUntil: this.freezeUntil,
             pickups: this.pickups.map(({ id, lat, lng }) => ({ id, lat, lng })),
@@ -880,6 +910,7 @@ export class GameEngine {
     p.convertedBy = by;
     p.ghostPending = false;
     p.decoyPending = false;
+    p.decoyAt = undefined;
     p.radarUntil = undefined;
     const e: GameEvent = { type: 'converted', at: this.now(), playerId: p.id, reason, by };
     this.events.push(e);
@@ -931,8 +962,13 @@ export class GameEngine {
 
   static fromJSON(d: any, now: () => number = Date.now, rng: () => number = Math.random): GameEngine {
     const g = new GameEngine(now, rng, d.settings);
+    g.settings.powerupCooldownsMs = { ...DEFAULT_SETTINGS.powerupCooldownsMs, ...d.settings?.powerupCooldownsMs };
     g.status = d.status;
-    for (const p of d.players) g.players.set(p.id, { charges: 0, ...p });
+    for (const { powerCooldownUntil, ...p } of d.players) {
+      // Snapshots from before per-power cooldowns had one shared cooldown: apply it to every power-up.
+      const legacy = powerCooldownUntil ? Object.fromEntries(POWERS.map((k) => [k, powerCooldownUntil])) : undefined;
+      g.players.set(p.id, { charges: 0, ...(legacy ? { powerCooldowns: legacy } : {}), ...p });
+    }
     g.pings = d.pings ?? [];
     g.events = d.events ?? [];
     g.startsAt = d.startsAt;

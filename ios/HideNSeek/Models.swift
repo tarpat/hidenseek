@@ -44,6 +44,7 @@ struct GameSettings: Codable, Equatable {
     var powerups: [String]?
     var powerupMode: String?
     var powerupCharges: Double?
+    var powerupCooldownsMs: [String: Double]?  // per power-up, in ms
 
     var areaShape: AreaShape { AreaShape(rawValue: shape ?? "") ?? .circle }
     var hasArea: Bool { areaShape == .circle ? center != nil : (polygon?.count ?? 0) >= 3 }
@@ -100,6 +101,13 @@ struct GameSettings: Codable, Equatable {
         get { Int(powerupCharges ?? 2) }
         set { powerupCharges = Double(newValue) }
     }
+    /// How long a player waits after using this power-up before it works again. The server defaults to a minute.
+    func cooldown(_ power: Power) -> Double { powerupCooldownsMs?[power.rawValue] ?? 60_000 }
+    mutating func setCooldown(_ power: Power, _ ms: Double) {
+        var all = powerupCooldownsMs ?? [:]
+        all[power.rawValue] = ms
+        powerupCooldownsMs = all
+    }
 
     func describeChanges(_ keys: [String]) -> [String] {
         func toggle(_ name: String, _ enabled: Bool) -> String {
@@ -132,6 +140,9 @@ struct GameSettings: Codable, Equatable {
             case "powerupsEnabled": return toggle("Power-ups", powerupsOn)
             case "powerupMode": return "Power-ups: \(powerMode.title.lowercased())"
             case "powerupCharges": return "Starting power-up charges: \(startingCharges)"
+            case "powerupCooldownsMs":
+                let list = Power.allCases.filter(enabledPowers.contains).map { "\($0.title) \(Fmt.duration(cooldown($0)))" }
+                return "Power-up cooldowns: \(list.joined(separator: ", "))"
             case "powerups":
                 let names = Power.allCases.filter(enabledPowers.contains).map(\.title)
                 return names.isEmpty ? "No power-ups allowed" : "Power-ups allowed: \(names.joined(separator: ", "))"
@@ -196,7 +207,7 @@ enum Power: String, CaseIterable, Identifiable, Codable {
     }
     var detail: String {
         switch self {
-        case .decoy: "At the next ping, seekers see you 50–120 m from where you really are."
+        case .decoy: "Tap the map to pick a spot. At the next ping, seekers see you there instead of where you really are."
         case .ghost: "You're left out of the next ping seekers see. Once per game."
         case .radar: "See every seeker's live location for 30 seconds."
         case .zone_delay: "Push the next zone shrink back 2 minutes."
@@ -235,13 +246,17 @@ struct PickupPos: Codable, Identifiable, Equatable {
 
 struct PowerState: Codable, Equatable {
     var charges: Int
-    var cooldownUntil: Double
+    var cooldownUntil: Double  // older servers: one shared cooldown
+    var cooldowns: [String: Double]?  // per power-up
+    var decoyAt: LatLng?  // where your armed Decoy will show you to seekers
     var ghostUsed: Bool
     var ghostPending: Bool
     var decoyPending: Bool
     var radarUntil: Double
     var freezeUntil: Double
     var pickups: [PickupPos]
+
+    func readyAt(_ power: Power) -> Double { cooldowns?[power.rawValue] ?? cooldownUntil }
 }
 
 struct Zone: Codable, Equatable {

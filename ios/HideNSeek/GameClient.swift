@@ -34,6 +34,7 @@ final class GameClient {
     var pendingJoinCode: String?
     var connecting = false
     var locationStatus: CLAuthorizationStatus = .notDetermined
+    var preciseLocation = true
     let chat: ChatStore
     let saver: MediaSaver
     @ObservationIgnored var profile: ProfileStore?
@@ -76,8 +77,10 @@ final class GameClient {
         }
         location.onAuthChange = { [weak self] st in
             self?.locationStatus = st
+            self?.preciseLocation = self?.location.isPrecise ?? true
         }
         locationStatus = location.status
+        preciseLocation = location.isPrecise
     }
 
     // MARK: Derived
@@ -87,6 +90,8 @@ final class GameClient {
     var myRole: Role { state?.role ?? .unassigned }
     var isLeader: Bool { me?.isLeader ?? false }
     var metric: Bool { profile?.metric ?? false }
+    /// Location is allowed but Precise Location is off. Referees don't share a position, so it doesn't matter for them.
+    var approximateLocation: Bool { [.authorizedWhenInUse, .authorizedAlways].contains(locationStatus) && !preciseLocation && myRole != .referee }
     var serverNow: Double { Date().timeIntervalSince1970 * 1000 + offsetMs }
     func player(_ id: String?) -> RosterEntry? { roster.first { $0.id == id } }
     func name(_ id: String?) -> String { player(id)?.name ?? "Someone" }
@@ -187,6 +192,7 @@ final class GameClient {
         avatars = [:]
         unread = [:]
         seenEvents = []
+        location.resetPreciseAsk()
         flushing = false
         myDistanceM = 0
         status = "Not connected"
@@ -304,6 +310,7 @@ final class GameClient {
     private func receive(_ data: Data) {
         let dec = JSONDecoder()
         guard let head = try? dec.decode(Head.self, from: data) else { return }
+        lastPong = Date()  // any message from the server shows the connection is alive
         switch head.type {
         case "joined":
             if let m = try? dec.decode(Joined.self, from: data) { onJoined(m) }
@@ -323,8 +330,6 @@ final class GameClient {
             if let m = try? dec.decode(TrackAck.self, from: data) { onTrackAck(m.count) }
         case "snapshot":
             if let m = try? dec.decode(SnapMsg.self, from: data), let code = gameCode { SnapshotStore.save(code: code, version: m.version, blob: m.blob) }
-        case "pong":
-            lastPong = Date()
         case "need_restore":
             sendRestore()
         case "game_over":
@@ -400,7 +405,9 @@ final class GameClient {
         switch s.status {
         case "active":
             if enteringGame { lastTrackCheckpoint = now }
-            startGameLocation()
+            // The server never shows a referee's position, so referees don't run GPS. Roles can change mid-game.
+            if s.role == .referee { stopGameLocation() } else { startGameLocation() }
+            updateLocationAccuracy()
             refreshLiveActivity(now: now)
         case "ended": onGameOver()
         default:
@@ -424,6 +431,7 @@ final class GameClient {
             return
         }
         startGameLocation()
+        askForPreciseIfNeeded()
         refreshLiveActivity()
     }
 
@@ -520,27 +528,6 @@ final class GameClient {
         }
     }
 
-    /// Banner text for a power-up use. Everyone is told; only seekers get Proximity sense's answer.
-    private func powerupText(_ power: Power, _ e: GameEventMsg, mine: Bool, who: String) -> String {
-        let actor = mine ? "You" : who
-        switch power {
-        case .decoy: return "\(actor) set a decoy for the next ping"
-        case .ghost: return "\(actor) will be hidden from the next ping"
-        case .radar: return mine ? "Radar on: seekers are visible for 30 seconds" : "\(who) is using Radar"
-        case .zone_delay:
-            let next = e.nextShrinkAt.map { ". Next shrink in \(Fmt.duration(max(0, $0 - e.at)))." } ?? ""
-            return "\(actor) delayed the zone shrink by 2 minutes" + next
-        case .pulse:
-            return myRole == .hider ? "\(who) sent a Pulse: seekers just saw where everyone is" : "\(actor) sent a Pulse"
-        case .sense:
-            guard let near = e.near else { return "\(who) used Proximity sense" }
-            let result = near ? "a hider is within 150 m" : "no hiders within 150 m"
-            return mine ? "Proximity sense: \(result)" : "\(who)'s sense: \(result)"
-        case .freeze:
-            return myRole == .hider ? "\(who) used Freeze! Seekers can see you live for 60 seconds." : "\(actor) used Freeze: hiders are visible for 60 seconds"
-        }
-    }
-
     func showBanner(_ text: String) {
         banner = text
         bannerTask?.cancel()
@@ -564,7 +551,12 @@ final class GameClient {
     func forceSeeker(_ id: String) { send(["type": "force_seeker", "playerId": id]) }
     func tag(_ id: String) { send(["type": "tag", "hiderId": id]) }
     func selfTag() { send(["type": "self_tag"]) }
-    func usePowerup(_ p: Power) { send(["type": "use_powerup", "power": p.rawValue]) }
+    /// `spot` is where a Decoy should appear (the hider taps it on a map); other power-ups ignore it.
+    func usePowerup(_ p: Power, at spot: CLLocationCoordinate2D? = nil) {
+        var m: [String: Any] = ["type": "use_powerup", "power": p.rawValue]
+        if let spot { (m["lat"], m["lng"]) = (spot.latitude, spot.longitude) }
+        send(m)
+    }
     func setGeofence(center: CLLocationCoordinate2D, radius: Double) {
         send(["type": "set_geofence", "shape": "circle", "lat": center.latitude, "lng": center.longitude, "radius": radius])
     }
@@ -621,14 +613,17 @@ final class GameClient {
     }
 
     private func startGameLocation() {
-        guard state?.status == "active", !gameOver, locationTimer == nil,
+        guard state?.status == "active", !gameOver, myRole != .referee, locationTimer == nil,
             UIApplication.shared.applicationState != .background || location.status == .authorizedAlways
         else { return }
         location.start()
+        askForPreciseIfNeeded()
         // Keepalive: CoreLocation sends nothing while you stand still, so re-send the last fix.
         locationTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.state?.status == "active", !self.gameOver, let loc = self.myLocation else { return }
+                guard let self, self.state?.status == "active", !self.gameOver else { return }
+                self.updateLocationAccuracy()
+                guard let loc = self.myLocation else { return }
                 if Date().timeIntervalSince(self.lastSent) >= 15 { self.sendLocation(loc) }
                 // While standing still, still record a track point so "still time" is measured.
                 if Date().timeIntervalSince(self.lastTrackAt) >= 5 {
@@ -637,6 +632,20 @@ final class GameClient {
                 }
             }
         }
+    }
+
+    /// Asks once per game while the game runs on screen (iOS can't prompt from the background). The banner asks again.
+    private func askForPreciseIfNeeded() {
+        if approximateLocation, state?.status == "active", !gameOver, UIApplication.shared.applicationState == .active { location.requestPrecise(once: true) }
+    }
+    func requestPreciseLocation() { location.requestPrecise() }
+
+    /// Coarse GPS while nothing needs a precise position: the game is paused, or a seeker is waiting out the
+    /// head start. Seekers switch back 30 s before the hunt so the first ping has a precise position.
+    private func updateLocationAccuracy() {
+        guard let s = state else { return }
+        let waiting = myRole == .seeker && serverNow < s.timing.huntStartsAt - 30_000
+        location.setAccuracy(s.paused || waiting ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters)
     }
 
     private func stopGameLocation() {
@@ -656,9 +665,13 @@ final class GameClient {
         connectionTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.send(["type": "ping"])
-                if Date().timeIntervalSince(self.lastPong) > 35, self.shouldRun, self.status == "Connected" {
+                // The server's own messages count as liveness; only ping when it has been quiet for 15 s,
+                // which leaves a pong about 20 s to arrive before the 35 s reconnect.
+                let silence = Date().timeIntervalSince(self.lastPong)
+                if silence > 35, self.shouldRun, self.status == "Connected" {
                     self.scheduleReconnect()
+                } else if silence >= 15 {
+                    self.send(["type": "ping"])
                 }
                 let now = Date()
                 if self.state?.status == "active", !self.gameOver, now.timeIntervalSince(self.lastTrackCheckpoint) >= 30 {
