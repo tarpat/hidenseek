@@ -33,6 +33,8 @@ targets:
         UIBackgroundModes: [location]
         NSLocationWhenInUseUsageDescription: Hide n Seek shows your position to players in your game while a game is running.
         NSLocationAlwaysAndWhenInUseUsageDescription: Hide n Seek keeps sharing your position with your game while your phone is locked, only during an active game.
+        NSLocationTemporaryUsageDescriptionDictionary:
+          HideNSeekGame: Hide n Seek needs your precise location during a game to record your route, show you in the right place at pings, and tell whether you're inside the play area.
         NSPhotoLibraryAddUsageDescription: Hide n Seek can save the photos and videos shared in a game to your Photos library when the game ends.
         NSCameraUsageDescription: Hide n Seek uses the camera to take photos and videos to share in the game chat.
         NSMicrophoneUsageDescription: Hide n Seek records sound with videos you share in the game chat.

@@ -23,6 +23,11 @@ struct GameView: View {
                         if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
                     }
                     .font(.footnote.bold()).padding(10).frame(maxWidth: .infinity).background(.red, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
+                } else if client.approximateLocation {
+                    Button("Precise Location is off, so your route isn't recorded and pings show you in the wrong place. Tap to turn it on.") {
+                        client.requestPreciseLocation()
+                    }
+                    .font(.footnote.bold()).padding(10).frame(maxWidth: .infinity).background(.orange, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
                 }
                 OOBWarning()
                 PowerupStatus()
@@ -218,6 +223,8 @@ struct HUDView: View {
                         if client.status != "Connected" { Text(client.status).font(.caption2).foregroundStyle(.orange) }
                         if client.locationStatus == .denied || client.locationStatus == .restricted {
                             Text("Location is off!").font(.caption2.bold()).foregroundStyle(.red)
+                        } else if client.approximateLocation {
+                            Text("Location is approximate!").font(.caption2.bold()).foregroundStyle(.orange)
                         }
                     }
                 }

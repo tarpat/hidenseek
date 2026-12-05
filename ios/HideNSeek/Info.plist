@@ -42,6 +42,11 @@
 	<string>Hide n Seek connects to a game server on your local network during development.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Hide n Seek keeps sharing your position with your game while your phone is locked, only during an active game.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>HideNSeekGame</key>
+		<string>Hide n Seek needs your precise location during a game to record your route, show you in the right place at pings, and tell whether you're inside the play area.</string>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Hide n Seek shows your position to players in your game while a game is running.</string>
 	<key>NSMicrophoneUsageDescription</key>

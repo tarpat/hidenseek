@@ -393,6 +393,7 @@ The root view picks the screen from the game state: Home (no game), a connecting
 - An iPhone suspended in the lobby may miss the start event while locked. On return to the foreground, the app rejoins to fetch current state and starts tracking if the game is active.
 - Location uses 10 m accuracy (`kCLLocationAccuracyNearestTenMeters`; route stats drop fixes worse than 25 m anyway) and a 10 m distance filter. It drops to 100 m accuracy while the game is paused and for seekers during the head start, switching back about 30 seconds before the hunt so the first ping has a precise seeker position. The app waits at least 5 seconds between live reports. When fixes are sparse, a timer resends the last fix and records a stationary track point every 5 seconds during the game.
 - If location permission is denied, the HUD warns that the player will be removed as a hider.
+- If the player has turned **Precise Location** off, fixes are only accurate to a few kilometres, so route points are dropped and pings show them in the wrong place. When the game starts (or the app returns to the foreground during it), the app asks once per game for precise location for the session (`requestTemporaryFullAccuracyAuthorization`). If the player still declines, an orange banner and a HUD line warn them, and tapping the banner asks again. Referees aren't asked.
 
 ### 5.4 Connection handling
 
@@ -430,7 +431,7 @@ The app saves and uploads new route points about every 30 seconds during play. I
 
 ### 5.7 Permissions
 
-Location (When In Use and Always), local network (development), notifications, camera, microphone, and Photos (add-only). Each has a plain-language reason in `Info.plist`, generated from `project.yml`.
+Location (When In Use and Always, plus a temporary precise-location reason in `NSLocationTemporaryUsageDescriptionDictionary`), local network (development), notifications, camera, microphone, and Photos (add-only). Each has a plain-language reason in `Info.plist`, generated from `project.yml`.
 
 ### 5.8 Project generation
 

@@ -34,6 +34,7 @@ final class GameClient {
     var pendingJoinCode: String?
     var connecting = false
     var locationStatus: CLAuthorizationStatus = .notDetermined
+    var preciseLocation = true
     let chat: ChatStore
     let saver: MediaSaver
     @ObservationIgnored var profile: ProfileStore?
@@ -76,8 +77,10 @@ final class GameClient {
         }
         location.onAuthChange = { [weak self] st in
             self?.locationStatus = st
+            self?.preciseLocation = self?.location.isPrecise ?? true
         }
         locationStatus = location.status
+        preciseLocation = location.isPrecise
     }
 
     // MARK: Derived
@@ -87,6 +90,8 @@ final class GameClient {
     var myRole: Role { state?.role ?? .unassigned }
     var isLeader: Bool { me?.isLeader ?? false }
     var metric: Bool { profile?.metric ?? false }
+    /// Location is allowed but Precise Location is off. Referees don't share a position, so it doesn't matter for them.
+    var approximateLocation: Bool { [.authorizedWhenInUse, .authorizedAlways].contains(locationStatus) && !preciseLocation && myRole != .referee }
     var serverNow: Double { Date().timeIntervalSince1970 * 1000 + offsetMs }
     func player(_ id: String?) -> RosterEntry? { roster.first { $0.id == id } }
     func name(_ id: String?) -> String { player(id)?.name ?? "Someone" }
@@ -187,6 +192,7 @@ final class GameClient {
         avatars = [:]
         unread = [:]
         seenEvents = []
+        location.resetPreciseAsk()
         flushing = false
         myDistanceM = 0
         status = "Not connected"
@@ -425,6 +431,7 @@ final class GameClient {
             return
         }
         startGameLocation()
+        askForPreciseIfNeeded()
         refreshLiveActivity()
     }
 
@@ -626,6 +633,7 @@ final class GameClient {
             UIApplication.shared.applicationState != .background || location.status == .authorizedAlways
         else { return }
         location.start()
+        askForPreciseIfNeeded()
         // Keepalive: CoreLocation sends nothing while you stand still, so re-send the last fix.
         locationTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -641,6 +649,12 @@ final class GameClient {
             }
         }
     }
+
+    /// Asks once per game while the game runs on screen (iOS can't prompt from the background). The banner asks again.
+    private func askForPreciseIfNeeded() {
+        if approximateLocation, state?.status == "active", !gameOver, UIApplication.shared.applicationState == .active { location.requestPrecise(once: true) }
+    }
+    func requestPreciseLocation() { location.requestPrecise() }
 
     /// Coarse GPS while nothing needs a precise position: the game is paused, or a seeker is waiting out the
     /// head start. Seekers switch back 30 s before the hunt so the first ping has a precise position.
