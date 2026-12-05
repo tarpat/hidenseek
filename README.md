@@ -56,7 +56,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Live speed and distance for yourself, and teammates' speed (leader setting)
 - Each phone records its full route and saves and uploads new points in batches about every 30 seconds during play. The app resends missing points after reconnecting and uploads remaining points when the game ends.
 - Results screen with every player's route overlaid on a map (the selected player's route is colored by speed), stats (distance in miles or km, top speed, average moving speed, moving / still / total time, time survived, tags), awards, and a speed-over-time chart
-- Animated replay of the whole game: everyone moves along their route with optional trails, the zone shrinks, pings and tags are called out, roles change color as hiders are tagged, and a timeline with play/pause, ±1 minute, 15–300× speed, and tap-to-jump moments
+- Animated replay of the whole game: everyone moves along their route with optional trails, the zone shrinks, pings and tags are called out, roles change color as hiders are tagged, and a timeline with play/pause, ±1 minute, 15–300× speed, tap-to-jump moments, and a filter to watch everyone or only some players
 - Imperial or metric units
 
 **Chat**

@@ -50,6 +50,7 @@ struct ReplayView: View {
     @State private var speed: Double
     @State private var trail: Trail = .short
     @State private var showPings = true
+    @State private var hidden = Set<String>()
 
     init(results: Results, avatars: [String: UIImage] = [:]) {
         self.results = results
@@ -63,8 +64,20 @@ struct ReplayView: View {
         let duration = (end - start) / 1000
         _speed = State(initialValue: Self.speeds.first { duration / $0 <= 75 } ?? Self.speeds.last!)
 
+        // Positions the server recorded at pings and out-of-bounds alerts. They fill gaps in a route,
+        // and stand in for a route that never finished uploading, so every player can be shown.
+        var known: [String: [[Double]]] = [:]
+        for ping in results.pings {
+            for pos in ping.positions { known[pos.id, default: []].append([pos.lat, pos.lng, 0, pos.at]) }
+        }
+        for e in results.events where e.type == "oob_start" {
+            if let id = e.playerId, let lat = e.lat, let lng = e.lng { known[id, default: []].append([lat, lng, 0, e.at]) }
+        }
         let tracks = results.players.map { p in
-            let pts = p.route.filter { $0.count >= 4 }.sorted { $0[3] < $1[3] }
+            let route = p.route.filter { $0.count >= 4 }
+            let times = route.map { $0[3] }.sorted()
+            let extra = (known[p.id] ?? []).filter { pt in !times.contains { abs($0 - pt[3]) < 30_000 } }
+            let pts = (route + extra).sorted { $0[3] < $1[3] }
             return Track(
                 id: p.id, name: p.name, colorHex: p.color, startRole: p.startRole, convertedAt: p.convertedAt,
                 coords: pts.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) },
@@ -165,8 +178,10 @@ struct ReplayView: View {
         return lo
     }
 
+    /// Where a player is at `time`. Before their first known position they wait at it.
     private func position(_ k: Track, at time: Double) -> CLLocationCoordinate2D? {
-        guard let first = k.times.first, time >= first else { return nil }
+        guard let first = k.times.first else { return nil }
+        if time < first { return k.coords.first }
         let i = upper(k.times, time)
         if i >= k.coords.count { return k.coords.last }
         let a = k.coords[i - 1]
@@ -228,7 +243,7 @@ struct ReplayView: View {
                 }
             }
             if let ping = currentPing {
-                ForEach(ping.positions, id: \.id) { pos in
+                ForEach(ping.positions.filter { !hidden.contains($0.id) }, id: \.id) { pos in
                     let k = tracks.first { $0.id == pos.id }
                     Annotation("", coordinate: pos.coordinate) {
                         Circle().strokeBorder(k?.color ?? .purple, style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
@@ -237,7 +252,7 @@ struct ReplayView: View {
                     }
                 }
             }
-            ForEach(tracks) { k in
+            ForEach(shownTracks) { k in
                 if let head = position(k, at: t) {
                     if trail != .off {
                         let c = trailCoords(k, head: head)
@@ -245,6 +260,7 @@ struct ReplayView: View {
                     }
                     Annotation(k.name, coordinate: head) {
                         AvatarView(image: avatars[k.id], colorHex: k.colorHex, initial: k.name, size: 26, ring: role(k, at: t).tint)
+                            .opacity(t < (k.times.first ?? 0) ? 0.45 : 1)
                     }
                 }
             }
@@ -345,8 +361,48 @@ struct ReplayView: View {
         }
     }
 
+    private var shownTracks: [Track] { tracks.filter { !hidden.contains($0.id) } }
+
+    private func show(_ ids: [String]) { hidden = Set(tracks.map(\.id)).subtracting(ids) }
+
+    private var playerPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                chip("All", on: hidden.isEmpty) { hidden = [] }
+                chip("Hiders", on: false) { show(tracks.filter { $0.startRole == .hider }.map(\.id)) }
+                chip("Seekers", on: false) { show(tracks.filter { role($0, at: t) == .seeker }.map(\.id)) }
+                ForEach(tracks) { k in
+                    Button {
+                        if hidden.contains(k.id) { hidden.remove(k.id) } else { hidden.insert(k.id) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(k.color).frame(width: 12, height: 12)
+                                .overlay(Circle().stroke(role(k, at: t).tint, lineWidth: 2))
+                            Text(k.name).font(.caption.bold())
+                            if k.coords.isEmpty { Image(systemName: "location.slash").font(.caption2).foregroundStyle(.secondary) }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color(.secondarySystemBackground), in: Capsule())
+                        .opacity(hidden.contains(k.id) ? 0.4 : 1)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(hidden.contains(k.id) ? "Show" : "Hide") \(k.name)")
+                }
+            }
+        }
+    }
+
+    private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
+                .background(on ? Color.accentColor.opacity(0.25) : Color(.secondarySystemBackground), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     private var options: some View {
         VStack(spacing: 8) {
+            playerPicker
             Picker("Trails", selection: $trail) {
                 ForEach(Trail.allCases) { Text("Trail: \($0.rawValue)").tag($0) }
             }
@@ -379,8 +435,11 @@ struct ReplayView: View {
                     }
                 }
             }
-            Text("Rings show each player's role at that moment: blue hider, red seeker. Dashed circles are the latest ping. Tap a moment to jump to it.")
-                .font(.caption2).foregroundStyle(.secondary)
+            Text(
+                "Everyone is shown by default. Tap a player to hide or show them. Rings show each player's role at that moment: blue hider, red seeker. "
+                    + "Faded players haven't sent a position yet. Dashed circles are the latest ping. Tap a moment to jump to it."
+            )
+            .font(.caption2).foregroundStyle(.secondary)
         }
     }
 
