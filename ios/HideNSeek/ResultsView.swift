@@ -45,11 +45,13 @@ struct ResultsView: View {
                 if !results.awards.isEmpty { awards }
                 Picker("View", selection: $tab) {
                     Text("Routes").tag(0)
+                    Text("Replay").tag(3)
                     Text("Stats").tag(1)
                     Text("Speed").tag(2)
                 }.pickerStyle(.segmented)
                 switch tab {
                 case 0: routesTab
+                case 3: ReplayView(results: results, avatars: avatars)
                 case 1: statsTab
                 default: speedTab
                 }

@@ -45,6 +45,29 @@ test('cannot start without a hider and a seeker, or with unassigned players', ()
   assert.throws(() => g.start(), /role/);
 });
 
+test('players choose their own role only in the lobby and only when the leader allows it', () => {
+  const g = new GameEngine();
+  g.addPlayer('L', 'L', '#fff', true);
+  g.addPlayer('a', 'a', '#fff');
+  g.addPlayer('b', 'b', '#fff');
+  assert.throws(() => g.chooseRole('a', 'hider'), /leader assigns/);
+  g.updateSettings({ rolePick: true });
+  g.chooseRole('a', 'hider');
+  g.chooseRole('b', 'seeker');
+  assert.equal(g.players.get('a')!.role, 'hider');
+  assert.throws(() => g.chooseRole('a', 'referee'), /hider or seeker/);
+  g.chooseRole('a', 'unassigned');
+  g.chooseRole('a', 'hider');
+  // A referee the leader appointed can't switch themselves out of it.
+  g.setRole('b', 'referee');
+  assert.throws(() => g.chooseRole('b', 'seeker'), /referee/);
+  // The leader overrides choices.
+  g.setRole('b', 'seeker');
+  g.chooseRole('L', 'seeker');
+  g.start();
+  assert.throws(() => g.chooseRole('a', 'seeker'), /before the game starts/);
+});
+
 test('timeline: 5 min head start, first ping at 5:00, every 5 min, ends at 35:00', () => {
   const { g, clock } = setup();
   const t0 = clock.now();

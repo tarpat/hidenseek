@@ -34,7 +34,7 @@ A tagged hider becomes a seeker. There is no elimination, so nobody sits out.
 ### 1.2 Flow of a game
 
 1. A player creates a game and gets a **6-character code** (alphabet without `0 O 1 I L`) and an invite link `hidenseek://join/CODE`. Others join with it. No sign-in.
-2. In the **lobby** the leader assigns roles (manually or randomly), sets the play area (circle, rectangle or a drawn shape), and tunes the rules, including the optional shrinking zone and power-ups. A game can't start until everyone has a role and there's at least one hider and one seeker.
+2. In the **lobby** the leader assigns roles (manually or randomly), or turns on **Players choose their roles** so each player picks hider or seeker themselves, sets the play area (circle, rectangle or a drawn shape), and tunes the rules, including the optional shrinking zone and power-ups. A game can't start until everyone has a role and there's at least one hider and one seeker.
 3. **Head start** (5 minutes by default): hiders hide, seekers wait. Tagging is disabled.
 4. The **hunt** (30 minutes by default) starts when the head start ends. The total game is head start plus hunt, 35 minutes with defaults.
 5. **Pings:** the first fires when the head start ends, then one every 5 minutes. At every ping, **everyone receives everyone's position** as of that moment. With defaults that is at 5, 10, 15, 20, 25 and 30 minutes, and the game ends at 35. If the head start is 0, the first ping fires after one interval.
@@ -108,6 +108,7 @@ All editable before and during the game. The server clamps values to sane ranges
 | Convert offline hiders after | 2 min | 0 = never |
 | Hiders can tag themselves | on | |
 | Allow joining after start | on | Late joiners become seekers or hiders per setting (default seekers) |
+| Players choose their roles | off | In the lobby, each player picks hider or seeker. The leader can still change anyone's role, and a referee the leader appointed can't switch out. Toggled from the lobby's Roles section |
 | Seekers see each other live | on | |
 | Hiders see seekers live | off | Shares seeker positions and speeds with hiders between pings |
 | Show teammates' speed | on | |
@@ -164,7 +165,7 @@ Optional and off by default. The leader turns them on and chooses which are allo
 |---|---|---|
 | Identity | No sign-in. Name, color, photo stored on the phone only. Per-game secret token allows rejoining as the same player | Built |
 | Joining | Codes, share links, rejoin after crash or signal loss, soft cap of 50 players | Built |
-| Roles | Manual, random, referee, leader hand-over | Built |
+| Roles | Manual, random, players pick their own, referee, leader hand-over | Built |
 | Play area | Circle, rectangle (drag to adjust) or drawn shape (tap the corners), live edit, noise-tolerant out-of-bounds flow | Built |
 | Shrinking zone | Optional, adjustable schedule, works for every shape | Built |
 | Power-ups | 7 power-ups, leader picks which, 3 charge modes, server-enforced | Built |
@@ -181,8 +182,8 @@ Optional and off by default. The leader turns them on and chooses which are allo
 | Code quality | ESLint + Prettier (server), SwiftLint + swift-format (app), GitHub Actions CI, deploys only after CI passes | Built |
 | Past games | Saved on-device, deletable | Built |
 | Notifications | Local notifications and haptics for pings, tags, out-of-bounds, zone shrinks, power-ups, chat (while the app runs in the background) | Built |
-| Replay scrubber | Animated playback of a finished game | Not built (routes are kept at full resolution so it can be added) |
-| Players pick their own role | Optional lobby mode | Not built |
+| Replay | Animated playback of a finished game with a scrubber | Built |
+| Players pick their own role | Optional lobby mode | Built |
 | Live Activities | Head-start and hunt countdown on the Lock Screen and Dynamic Island | Implemented with on-device ActivityKit updates |
 | Chat backfill | Phones syncing missed messages from each other | Not built (decided against) |
 | Push (APNs), TestFlight, App Store | Need a paid Apple account | Out of scope |
@@ -265,6 +266,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | `track_batch {from, points}` | Route history starting at point index `from`. The server replies `track_ack {epoch, count}` |
 | `track_done` | The phone has uploaded its full route after the game ended |
 | `set_role`, `assign_random`, `update_settings` | Leader only |
+| `choose_role {role}` | Pick your own role (`hider`, `seeker` or `unassigned`). Lobby only, and only when the leader turned on `rolePick` |
 | `set_geofence {shape: "circle", lat, lng, radius}` or `{shape: "rectangle" \| "polygon", points}` | Leader only. Outlines are validated and the server works out their center and size |
 | `use_powerup {power}` | Use a power-up (section 1.8) |
 | `start`, `end`, `pause`, `resume`, `manual_ping`, `force_seeker`, `kick` | Leader only |
@@ -383,7 +385,7 @@ The root view picks the screen from the game state: Home (no game), a connecting
 - **Chat:** messaging-app layout: channel pills with unread badges, gradient bubbles for your messages and grey for others, consecutive messages grouped with the sender's avatar on the last one, time separators after 10-minute gaps, large emoji-only messages, and a rounded composer (camera, photo library and GIF buttons that turn into **Send** while typing).
 - **Confirmation dialogs** are attached to the button that opens them, because iOS 26+ shows them as popovers pointing at that view.
 - **Play area:** opens on the current area. With no area set, it opens on about 1 mile × 1 mile around the leader, using the last known location and then a fresh fix.
-- **Results:** winner, media-save prompt, awards, and three tabs (routes map, stats, speed chart). Distances show in miles, or km with metric units. Time shows moving / still / total.
+- **Results:** winner, media-save prompt, awards, and four tabs (routes map, replay, stats, speed chart). The replay animates every player along their route, interpolating between samples, with short or full trails, the zone as it stood at each moment (from `zone_shrink` events), the latest ping's positions, role rings that turn red when a hider is tagged, a timeline marked with pings and tags, and a player filter (All, Hiders, Seekers, or tap players to hide or show them). Every player is shown by default: ping and out-of-bounds positions fill gaps in a route or stand in for one that never uploaded, and players wait, faded, at their first known position until their data starts. Distances show in miles, or km with metric units. Time shows moving / still / total.
 
 ### 5.3 Location and background operation
 
@@ -478,11 +480,11 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 
 ## 8. Testing and verification
 
-**Automated (52 tests, `npm test`)**
-- Rules engine (32): validation to start, the 35-minute timeline and ping times, pings carrying everyone, visibility between and at pings, a tagged hider's view, tagging rules and win condition, out-of-bounds with GPS noise and grace, seekers never converted, offline hiders, late pings after a restart, settings changes mid-game, random roles, referee view, nothing mutable after the end; the shrinking zone (schedule, minimum, pause, collapse of missed steps, snapshot round trip, clamping); and every power-up, role and charge gating, cooldown, all three charge modes, and snapshot round trips.
+**Automated (53 tests, `npm test`)**
+- Rules engine (33): validation to start, the 35-minute timeline and ping times, pings carrying everyone, visibility between and at pings, a tagged hider's view, tagging rules and win condition, out-of-bounds with GPS noise and grace, seekers never converted, offline hiders, late pings after a restart, settings changes mid-game, random roles, players choosing their own role, referee view, nothing mutable after the end; the shrinking zone (schedule, minimum, pause, collapse of missed steps, snapshot round trip, clamping); and every power-up, role and charge gating, cooldown, all three charge modes, and snapshot round trips.
 - Geometry and drawn areas (6): polygon area, centroid, signed distance, scaling, validation (too few points, too small, self-crossing); out-of-bounds, shrinking and pickups on rectangles and drawn shapes.
 - Stats (7): distance and speed, glitch and accuracy filtering, jitter, hider/seeker distance split, route simplification, downsampling.
-- End to end over real WebSockets and HTTP (7): the full game flow (including a tagged hider keeping hider chat and media sent before the tag, getting nothing new, and joining seeker chat), deleting a game when its last player leaves, lobby behavior, leader settings notifications and optional live seeker visibility, restart recovery, power-up announcements (Pulse pings and Sense answers kept to seekers), and setting rectangle and drawn play areas.
+- End to end over real WebSockets and HTTP (7): the full game flow (including a tagged hider keeping hider chat and media sent before the tag, getting nothing new, and joining seeker chat), deleting a game when its last player leaves, lobby behavior (including players choosing their own role), leader settings notifications and optional live seeker visibility, restart recovery, power-up announcements (Pulse pings and Sense answers kept to seekers), and setting rectangle and drawn play areas.
 
 **Lint, format and CI.** The server uses ESLint (typescript-eslint recommended) and Prettier. The app uses SwiftLint and swift-format, configured to the code's existing style. GitHub Actions runs two workflows on pull requests and pushes to `main`, each only when its folder changes:
 - `Server`: typecheck, ESLint, Prettier check, tests and a production build on Node 22.
@@ -524,7 +526,8 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 | Sideloading with free Apple IDs | The group declined the $99 program | TestFlight, a PWA |
 | Custom URL scheme for invites | Universal links need a paid account | Universal links |
 | mph by default, km/h optional | The group's preference | |
-| Static routes map, no replay (yet) | Enough for v1 | Animated replay |
+| Replay built on the phone from the results payload | No new server data or protocol needed. The simplified routes are detailed enough to animate | A server-side replay format |
+| Role picking is a leader-controlled setting, off by default | The leader keeps control of team balance and can override any choice | Always letting players pick |
 | Zone shrink computed from time and settings | Pause, restore and mid-game edits stay consistent with no extra state | Storing the current radius and mutating it each step |
 | Drawn shapes shrink toward their area centroid | Keeps the outline the leader drew | Insetting the edges (changes the shape, can collapse thin parts) |
 | Drawn areas are stored with a centroid and equivalent radius | Size-based settings (shrink %, minimum) and code that needs a center work for every shape | Separate settings per shape |
@@ -570,8 +573,6 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - The 20 m pickup radius and spot placement feel right outdoors, and power-up balance (charges, cooldown, durations) is fun in practice.
 
 **Possible future work**
-- Animated replay of a finished game.
-- Letting players choose their own role in the lobby.
 - Spectators.
 - Moving the zone's center between shrinks.
 - Push notifications and TestFlight, if a paid Apple account is ever bought.

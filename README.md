@@ -27,14 +27,14 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 ## How a game works
 
 1. **Create or join.** One player creates a game and gets a 6-character code (or an invite link like `hidenseek://join/ABC123`). Everyone else joins with it. There's no sign-in. Your name, color and photo live on your phone.
-2. **Set up.** The leader assigns roles (by hand or randomly), sets the play area (a circle, a rectangle, or a boundary you draw by tapping its corners), and adjusts the rules, including the optional shrinking zone and power-ups. The leader can change nearly all of these during the game too.
+2. **Set up.** The leader assigns roles (by hand or randomly) or lets everyone pick hider or seeker for themselves, sets the play area (a circle, a rectangle, or a boundary you draw by tapping its corners), and adjusts the rules, including the optional shrinking zone and power-ups. The leader can change nearly all of these during the game too.
 3. **Head start.** When the game starts, hiders get a head start (5 minutes by default) to hide. Seekers wait.
 4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, teammates' locations are live by default. The leader can also let hiders track seekers live. The hunt lasts 30 minutes by default.
 5. **Tag.** A seeker who catches a hider in person taps **Tag** in the app, and the hider becomes a seeker. Hiders can also mark themselves tagged.
 6. **Use power-ups.** If the leader turned them on, players spend charges on abilities like Ghost (skip a ping) or Freeze (expose hiders for a minute). Everyone is told whenever one is used.
 7. **Stay inside.** A player who leaves the play area triggers an alert to everyone with their location. Hiders then have 60 seconds to get back or they become seekers. Seekers who leave just get a warning. A hider who stops sharing their location for 2 minutes also becomes a seeker. If the leader turns on the **shrinking zone**, the play area gets smaller in steps during the hunt. The next, smaller zone shows on the map as a dashed red outline, with a countdown to the shrink.
 8. **Win.** Seekers win if every hider is tagged before time runs out. Hiders win if at least one is still free when the clock ends.
-9. **Results.** The end screen shows everyone's route on one map with the play area (and the final zone, if it shrank), plus stats, awards and a speed chart.
+9. **Results.** The end screen shows everyone's route on one map with the play area (and the final zone, if it shrank), plus an animated replay, stats, awards and a speed chart.
 
 The timings above are defaults. Head start, hunt length, ping interval, grace period, the offline limit, and the shrinking-zone schedule are all configurable.
 
@@ -43,7 +43,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 **Game**
 - A **Rules** page on the Home screen (below Past games) explains how to play in short, skimmable cards
 - Join codes, share links, and automatic rejoin if the app crashes or loses signal
-- Manual or random role assignment, plus a leader who can instead act as a referee who sees everyone
+- Manual or random role assignment, players choosing their own role, or an optional mode where players pick hider or seeker themselves in the lobby, plus a leader who can instead act as a referee who sees everyone
 - Play area as a circle, a rectangle, or a custom boundary drawn on the map, with live out-of-bounds handling that tolerates GPS noise. See [Play areas and the shrinking zone](#play-areas-and-the-shrinking-zone).
 - Optional shrinking zone (off by default) with an adjustable schedule. Everyone sees the next zone and a countdown in advance.
 - Optional power-ups (off by default), set up on their own **Game rules → Power-ups** page: 7 abilities, 3 ways to earn charges, and every use announced to everyone. See [Power-ups](#power-ups).
@@ -56,6 +56,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Live speed and distance for yourself, and teammates' speed (leader setting)
 - Each phone records its full route and saves and uploads new points in batches about every 30 seconds during play. The app resends missing points after reconnecting and uploads remaining points when the game ends.
 - Results screen with every player's route overlaid on a map (the selected player's route is colored by speed), stats (distance in miles or km, top speed, average moving speed, moving / still / total time, time survived, tags), awards, and a speed-over-time chart
+- Animated replay of the whole game: everyone moves along their route with optional trails, the zone shrinks, pings and tags are called out, roles change color as hiders are tagged, and a timeline with play/pause, ±1 minute, 15–300× speed, tap-to-jump moments, and a filter to watch everyone or only some players
 - Imperial or metric units
 
 **Chat**
@@ -368,8 +369,6 @@ Location sharing is sensitive. If anyone playing is a minor, make sure their par
 ## Not built yet
 
 - Moving the zone's center between shrinks
-- Animated replay of a finished game (the full-resolution routes are kept, so it can be added)
-- Players choosing their own role in the lobby
 - Phones backfilling missed chat from each other
 - Push notifications and Apple App Store distribution, which would need a paid Apple Developer account
 
