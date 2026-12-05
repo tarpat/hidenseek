@@ -63,7 +63,7 @@ export function createApp(opts: AppOptions = {}) {
   const giphyKey = opts.giphyKey ?? process.env.GIPHY_API_KEY;
   const resultsDelay = opts.resultsDelayMs ?? 15_000;
   const restoreWindow = opts.restoreWindowMs ?? 6_000;
-  const statePushMs = opts.statePushMs ?? 2_000;
+  const statePushMs = opts.statePushMs ?? 5_000; // location-only changes; events push immediately
   const registry = new Registry(now);
   const conns = new WeakMap<WebSocket, Conn>();
   const pendingRestores = new Map<string, { entries: Map<WebSocket, Entry>; timer: NodeJS.Timeout }>();
@@ -89,10 +89,12 @@ export function createApp(opts: AppOptions = {}) {
   function attach(ws: WebSocket, conn: Conn, room: Room, member: Member) {
     if (conn.member && conn.member !== member && conn.member.socket === ws) {
       conn.member.socket = undefined;
+      conn.member.lastState = undefined;
       conn.room?.pushStates();
     }
     if (member.socket && member.socket !== ws) member.socket.close(4000, 'replaced');
     member.socket = ws;
+    member.lastState = undefined; // a new socket always gets a full state
     member.disconnectedAt = 0;
     conn.room = room;
     conn.member = member;
@@ -602,6 +604,7 @@ export function createApp(opts: AppOptions = {}) {
       const { room, member } = conn;
       if (room && member && member.socket === ws) {
         member.socket = undefined;
+        member.lastState = undefined;
         member.disconnectedAt = now();
         room.stateDirty = true;
         room.pushStates();

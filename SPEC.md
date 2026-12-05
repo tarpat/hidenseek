@@ -279,7 +279,7 @@ Game traffic is JSON over a WebSocket at `/ws`. Media and GIFs use HTTP.
 | Message | Purpose |
 |---|---|
 | `joined {code, playerId, token, epoch}` | Entry confirmed |
-| `state` | The player's filtered view of the game (section 4.4): includes `zone` and, when power-ups are on, `powerups {charges, cooldownUntil, ghostUsed, ghostPending, decoyPending, radarUntil, freezeUntil, pickups}`. Sent immediately on structural changes and at most every 2 s for live positions |
+| `state` | The player's filtered view of the game (section 4.4): includes `zone` and, when power-ups are on, `powerups {charges, cooldownUntil, ghostUsed, ghostPending, decoyPending, radarUntil, freezeUntil, pickups}`. Sent immediately on structural changes and at most every 5 s for live positions, and only to players whose view changed (a reconnecting phone always gets one) |
 | `event` | Game lifecycle, pings, conversions, boundary events, zone shrinks, power-up uses, pickups, and settings changes. Settings changes go to the other players. An event with an `audience` (a Pulse ping) goes only to that team and referees |
 | `avatars` | Map of player id to small photo |
 | `chat`, `chat_ack` | An incoming message, and confirmation that the server took yours |

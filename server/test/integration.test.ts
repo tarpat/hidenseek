@@ -557,6 +557,50 @@ test('play area: leader can set a rectangle or drawn boundary; bad shapes are re
   }
 });
 
+test('state pushes: unchanged views are not resent, changed ones are, and a reconnecting phone always gets one', async () => {
+  const app = createApp(fast);
+  const port = await app.listen(0);
+  const states = (c: Client) => c.msgs.filter((m) => m.type === 'state').length;
+  try {
+    const S = await Client.connect(port);
+    S.send({ type: 'create', name: 'Seeker' });
+    await until(() => S.code);
+    const H = await Client.connect(port);
+    H.send({ type: 'join', code: S.code, name: 'Hider' });
+    await until(() => H.id);
+    S.send({ type: 'set_role', playerId: S.id, role: 'seeker' });
+    S.send({ type: 'set_role', playerId: H.id, role: 'hider' });
+    S.send({ type: 'update_settings', patch: { headStartMs: 60_000, durationMs: 600_000 } });
+    await until(() => H.state?.role === 'hider' && H.state.settings.headStartMs === 60_000);
+    S.send({ type: 'start' });
+    await until(() => S.state?.status === 'active' && H.state?.status === 'active');
+    await sleep(200);
+
+    // The hider moves: the hider's own view changes, the seeker's (no live hiders) does not.
+    const seekerBefore = states(S);
+    H.send({ type: 'location', lat: 30, lng: -97, acc: 5, speed: 1 });
+    await until(() => H.state.live.some((p: any) => p.id === H.id && p.lat === 30), 2000, 'hider sees own move');
+    await sleep(300); // several push periods
+    assert.equal(states(S), seekerBefore, 'an unchanged state is not resent');
+
+    // A later move is a changed state for the hider, so it is sent.
+    const hiderBefore = states(H);
+    await sleep(400); // the server ignores locations sent less than 400 ms apart
+    H.send({ type: 'location', lat: 30.0001, lng: -97, acc: 5, speed: 1 });
+    await until(() => H.state.live.some((p: any) => p.id === H.id && p.lat === 30.0001), 2000, 'changed state');
+    assert.ok(states(H) > hiderBefore);
+
+    // A new socket for the same player gets a state even though nothing changed.
+    const S2 = await Client.connect(port);
+    S2.send({ type: 'rejoin', code: S.code, token: S.token });
+    await until(() => S2.state, 2000, 'state after rejoin');
+    assert.equal(S2.state.status, 'active');
+    assert.equal(S2.state.role, 'seeker');
+  } finally {
+    await app.close();
+  }
+});
+
 test('cleanup: a game is deleted as soon as its last player leaves', async () => {
   const app = createApp(fast);
   const port = await app.listen(0);
