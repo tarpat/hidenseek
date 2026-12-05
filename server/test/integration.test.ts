@@ -413,7 +413,7 @@ test('restart recovery: phones hand back their encrypted snapshot and the game r
   }
 });
 
-test('power-ups: secret power-ups reach only the user\'s team, and pulses only reach seekers', async () => {
+test('power-ups: every use is announced to everyone; pulse pings and sense results stay with seekers', async () => {
   const app = createApp(fast);
   const port = await app.listen(0);
   try {
@@ -422,29 +422,66 @@ test('power-ups: secret power-ups reach only the user\'s team, and pulses only r
     await until(() => leader.code);
     const hider = await Client.connect(port);
     const seeker = await Client.connect(port);
+    const seeker2 = await Client.connect(port);
     hider.send({ type: 'join', code: leader.code, name: 'Hider' });
     seeker.send({ type: 'join', code: leader.code, name: 'Seeker' });
-    await until(() => hider.id && seeker.id);
+    seeker2.send({ type: 'join', code: leader.code, name: 'Seeker2' });
+    await until(() => hider.id && seeker.id && seeker2.id);
     leader.send({ type: 'set_role', playerId: leader.id, role: 'hider' });
     leader.send({ type: 'set_role', playerId: hider.id, role: 'hider' });
     leader.send({ type: 'set_role', playerId: seeker.id, role: 'seeker' });
+    leader.send({ type: 'set_role', playerId: seeker2.id, role: 'seeker' });
     leader.send({ type: 'update_settings', patch: { headStartMs: 0, pingIntervalMs: 3_600_000, powerupsEnabled: true, powerupCharges: 2 } });
     leader.send({ type: 'start' });
     await until(() => hider.state?.status === 'active' && seeker.state?.powerups?.charges === 2);
-    for (const c of [leader, hider, seeker]) c.send({ type: 'location', lat: 30, lng: -97, acc: 5, speed: 0 });
+    for (const c of [leader, hider, seeker, seeker2]) c.send({ type: 'location', lat: 30, lng: -97, acc: 5, speed: 0 });
+    await until(() => seeker.state.live.some((p: any) => p.id === seeker.id));
 
-    const powerEvents = (c: Client) => c.events.filter((e) => e.type === 'powerup');
+    const used = (c: Client, power: string) => c.events.find((e) => e.type === 'powerup' && e.power === power);
     hider.send({ type: 'use_powerup', power: 'ghost' });
-    await until(() => powerEvents(leader).length === 1, 2000, 'teammate hears about ghost');
+    await until(() => used(seeker, 'ghost') && used(leader, 'ghost'), 2000, 'everyone hears about ghost');
     seeker.send({ type: 'use_powerup', power: 'pulse' });
-    await until(() => powerEvents(seeker).length === 1 && seeker.state.lastPing?.seekersOnly, 2000, 'pulse');
+    await until(() => used(hider, 'pulse') && seeker.state.lastPing?.seekersOnly, 2000, 'pulse announced');
     await sleep(150);
-    assert.equal(powerEvents(seeker).some((e) => e.power === 'ghost'), false, 'seekers never hear about ghost');
-    assert.equal(powerEvents(hider).some((e) => e.power === 'pulse'), false, 'hiders never hear about pulse');
-    assert.equal(hider.events.some((e) => e.type === 'ping' && e.seekersOnly), false);
+    assert.equal(hider.events.some((e) => e.type === 'ping' && e.seekersOnly), false, 'pulse locations stay with seekers');
+    assert.equal(hider.state.lastPing, null);
     assert.equal(seeker.state.lastPing.positions.some((p: any) => p.id === hider.id), false, 'ghosted hider left out');
-    assert.equal(hider.state.powerups.charges, 1);
+
+    // Sense: everyone is told it was used, only seekers get the answer.
+    seeker2.send({ type: 'use_powerup', power: 'sense' });
+    await until(() => used(hider, 'sense') && used(seeker, 'sense'), 2000, 'sense announced');
+    assert.equal(used(seeker, 'sense').near, true);
+    assert.equal('near' in used(hider, 'sense'), false);
     await hider.expectError(() => hider.send({ type: 'use_powerup', power: 'pulse' }), /only seekers/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('play area: leader can set a rectangle or drawn boundary; bad shapes are rejected', async () => {
+  const app = createApp(fast);
+  const port = await app.listen(0);
+  try {
+    const leader = await Client.connect(port);
+    leader.send({ type: 'create', name: 'Leader' });
+    await until(() => leader.code && leader.state);
+    const sq = (m: number) => m / 111_320;
+    const rect = [
+      { lat: 30, lng: -97 }, { lat: 30, lng: -97 + sq(200) }, { lat: 30 + sq(100), lng: -97 + sq(200) }, { lat: 30 + sq(100), lng: -97 },
+    ];
+    leader.send({ type: 'set_geofence', shape: 'rectangle', points: rect });
+    await until(() => leader.state.settings.shape === 'rectangle');
+    assert.equal(leader.state.settings.polygon.length, 4);
+    assert.ok(leader.state.settings.radiusM > 70 && leader.state.settings.radiusM < 90, 'radius of a circle with the same area');
+    assert.ok(Math.abs(leader.state.settings.center.lat - (30 + sq(50))) < 1e-6, 'center is the centroid');
+
+    const bowtie = [rect[0], rect[2], rect[1], rect[3]];
+    await leader.expectError(() => leader.send({ type: 'set_geofence', shape: 'polygon', points: bowtie }), /crosses itself/);
+
+    leader.send({ type: 'set_geofence', shape: 'circle', lat: 30, lng: -97, radius: 300 });
+    await until(() => leader.state.settings.shape === 'circle');
+    assert.equal(leader.state.settings.polygon, undefined);
+    assert.equal(leader.state.settings.radiusM, 300);
   } finally {
     await app.close();
   }

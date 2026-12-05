@@ -423,10 +423,15 @@ final class GameClient {
             case .zone_delay:
                 text = "\(actor) delayed the zone shrink by 2 minutes"
                 if let at = e.nextShrinkAt { text! += ". Next shrink in \(Fmt.duration(max(0, at - e.at)))." }
-            case .pulse: text = "\(actor) sent a Pulse"
+            case .pulse:
+                text = myRole == .hider ? "\(who) sent a Pulse: seekers just saw where everyone is" : "\(actor) sent a Pulse"
             case .sense:
-                let result = e.near == true ? "a hider is within 150 m" : "no hiders within 150 m"
-                text = mine ? "Proximity sense: \(result)" : "\(who)'s sense: \(result)"
+                if let near = e.near {
+                    let result = near ? "a hider is within 150 m" : "no hiders within 150 m"
+                    text = mine ? "Proximity sense: \(result)" : "\(who)'s sense: \(result)"
+                } else {
+                    text = "\(who) used Proximity sense"
+                }
             case .freeze:
                 text = myRole == .hider ? "\(who) used Freeze! Seekers can see you live for 60 seconds." : "\(actor) used Freeze: hiders are visible for 60 seconds"
             }
@@ -457,7 +462,10 @@ final class GameClient {
             }
             if mine { text = "You're now a seeker!"; haptic = .error }
         case "zone_shrink":
-            if let r = e.radiusM {
+            if state?.settings.areaShape ?? .circle != .circle, let pct = e.pct {
+                text = "The zone shrank to \(pct)% of its original size. Stay inside!"
+                if let next = e.nextShrinkAt { text! += " Next shrink in \(Fmt.duration(next - e.at))." }
+            } else if let r = e.radiusM {
                 text = "The zone shrank to \(Fmt.dist(r, metric: metric)). Stay inside!"
                 if let next = e.nextShrinkAt, let nr = e.nextRadiusM {
                     text! += " Next: \(Fmt.dist(nr, metric: metric)) in \(Fmt.duration(next - e.at))."
@@ -504,7 +512,11 @@ final class GameClient {
     func selfTag() { send(["type": "self_tag"]) }
     func usePowerup(_ p: Power) { send(["type": "use_powerup", "power": p.rawValue]) }
     func setGeofence(center: CLLocationCoordinate2D, radius: Double) {
-        send(["type": "set_geofence", "lat": center.latitude, "lng": center.longitude, "radius": radius])
+        send(["type": "set_geofence", "shape": "circle", "lat": center.latitude, "lng": center.longitude, "radius": radius])
+    }
+    /// A rectangle (4 corners) or a drawn boundary. The server validates it and works out its center and size.
+    func setGeofence(shape: AreaShape, points: [CLLocationCoordinate2D]) {
+        send(["type": "set_geofence", "shape": shape.rawValue, "points": points.map { ["lat": $0.latitude, "lng": $0.longitude] }])
     }
     func updateSettings(_ settings: GameSettings, from previous: GameSettings) {
         let encoder = JSONEncoder()
@@ -512,7 +524,7 @@ final class GameClient {
               let old = (try? JSONSerialization.jsonObject(with: oldData)) as? [String: NSObject],
               let current = (try? JSONSerialization.jsonObject(with: data)) as? [String: NSObject] else { return }
         let patch = current.filter { key, value in
-            key != "center" && key != "radiusM" && old[key] != value
+            !["center", "radiusM", "shape", "polygon"].contains(key) && old[key] != value
         }
         if !patch.isEmpty { send(["type": "update_settings", "patch": patch]) }
     }

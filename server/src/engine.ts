@@ -1,3 +1,5 @@
+import { bounds, polygonCentroid, scalePolygon, signedDistToPolygonM, type LL } from './geo';
+
 /**
  * Pure game rules for Hide n Seek. No sockets, no timers: callers feed in
  * time (via the clock) and locations, and call tick() regularly.
@@ -35,6 +37,8 @@ export interface Pickup {
   at: number;
 }
 
+export type AreaShape = 'circle' | 'rectangle' | 'polygon';
+
 export interface Settings {
   durationMs: number; // hunt length, counted AFTER the head start
   headStartMs: number; // hiders hide; 0 allowed
@@ -43,8 +47,10 @@ export interface Settings {
   warnSeekers: boolean; // warn/ping seekers who leave the area (never converts them)
   darkHiderMs: number; // hider with no location this long becomes a seeker; 0 = off
   hiderSelfTag: boolean;
-  center?: { lat: number; lng: number };
-  radiusM: number;
+  center?: { lat: number; lng: number }; // circle center; for drawn shapes, their centroid
+  radiusM: number; // circle radius; for drawn shapes, the radius of a circle with the same area
+  shape: AreaShape;
+  polygon?: LL[]; // corners of a rectangle or drawn boundary
   allowLateJoin: boolean;
   lateJoinRole: 'hider' | 'seeker';
   chatEnabled: boolean;
@@ -74,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
   darkHiderMs: 2 * 60_000,
   hiderSelfTag: true,
   radiusM: 500,
+  shape: 'circle',
   allowLateJoin: true,
   lateJoinRole: 'seeker',
   chatEnabled: true,
@@ -162,15 +169,15 @@ export type GameEvent =
   | { type: 'ping'; at: number; seq: number; number?: number; seekersOnly?: boolean; audience?: 'seeker' }
   | {
       type: 'powerup'; at: number; playerId: string; power: Power;
-      audience?: 'hider' | 'seeker'; // undefined = everyone
-      until?: number; near?: boolean; nextShrinkAt?: number | null;
+      until?: number; near?: boolean; nextShrinkAt?: number | null; // near is only sent to seekers
+
     }
   | { type: 'pickups_spawned'; at: number; count: number }
   | { type: 'pickup_claimed'; at: number; playerId: string; pickupId: string }
   | { type: 'oob_start'; at: number; playerId: string; lat: number; lng: number; willConvert: boolean }
   | { type: 'oob_return'; at: number; playerId: string }
   | { type: 'converted'; at: number; playerId: string; reason: ConvertReason; by?: string }
-  | { type: 'zone_shrink'; at: number; step: number; radiusM: number; nextRadiusM: number | null; nextShrinkAt: number | null }
+  | { type: 'zone_shrink'; at: number; step: number; radiusM: number; nextRadiusM: number | null; nextShrinkAt: number | null; pct: number }
   | { type: 'paused'; at: number }
   | { type: 'resumed'; at: number }
   | { type: 'ended'; at: number; winner: 'hiders' | 'seekers'; reason: 'time' | 'all_tagged' | 'leader' };
@@ -367,25 +374,25 @@ export class GameEngine {
     const t = this.now();
     p.loc = { lat: l.lat, lng: l.lng, acc: l.acc ?? 0, speed: l.speed ?? 0, at: t };
     const out: GameEvent[] = [];
-    const { center, warnSeekers } = this.settings;
-    const radiusM = this.zoneRadiusM();
-    if (this.status !== 'active' || this.paused || !center || p.role === 'referee' || p.role === 'unassigned') return out;
+    const { warnSeekers } = this.settings;
+    if (this.status !== 'active' || this.paused || !this.hasZone() || p.role === 'referee' || p.role === 'unassigned') return out;
     out.push(...this.claimPickups(p, l.acc ?? 0));
     if (p.role === 'seeker' && !warnSeekers) {
       this.events.push(...out);
       return out;
     }
 
-    const dist = haversineM(center, l);
+    const edge = this.zoneEdgeDistM(l); // negative inside
+    const inside = edge <= 0;
     // Tolerate GPS noise: only "outside" when clearly outside, and for 2 samples in a row.
-    const clearlyOutside = dist - (l.acc ?? 0) > radiusM;
+    const clearlyOutside = edge - (l.acc ?? 0) > 0;
     if (clearlyOutside) p.outStrikes++;
-    else if (dist <= radiusM) p.outStrikes = 0;
+    else if (inside) p.outStrikes = 0;
 
     if (p.outStrikes >= 2 && p.oobSince === undefined) {
       p.oobSince = t;
       out.push({ type: 'oob_start', at: t, playerId: id, lat: l.lat, lng: l.lng, willConvert: p.role === 'hider' });
-    } else if (dist <= radiusM && p.oobSince !== undefined) {
+    } else if (inside && p.oobSince !== undefined) {
       p.oobSince = undefined;
       out.push({ type: 'oob_return', at: t, playerId: id });
     }
@@ -458,7 +465,10 @@ export class GameEngine {
       this.zoneStep = step;
       if (!grew && step > 0) {
         const z = this.zone(t);
-        const e: GameEvent = { type: 'zone_shrink', at: t, step, radiusM: z.radiusM, nextRadiusM: z.nextRadiusM, nextShrinkAt: z.nextShrinkAt };
+        const e: GameEvent = {
+          type: 'zone_shrink', at: t, step, radiusM: z.radiusM, nextRadiusM: z.nextRadiusM, nextShrinkAt: z.nextShrinkAt,
+          pct: Math.round((z.radiusM / this.settings.radiusM) * 100), // size as a share of the original
+        };
         this.events.push(e);
         out.push(e);
       }
@@ -509,14 +519,12 @@ export class GameEngine {
 
   /** A believable fake spot 50-120 m away, kept inside the zone when possible. */
   private decoySpot(l: { lat: number; lng: number }): { lat: number; lng: number } {
-    const c = this.settings.center;
-    const r = this.zoneRadiusM(this.now());
     let best = l;
     for (let i = 0; i < 12; i++) {
       const d = DECOY_MIN_M + this.rng() * (DECOY_MAX_M - DECOY_MIN_M);
       const spot = offsetM(l, d, this.rng() * 2 * Math.PI);
       best = spot;
-      if (!c || haversineM(c, spot) <= r) break;
+      if (!this.hasZone() || this.zoneEdgeDistM(spot) <= 0) break;
     }
     return best;
   }
@@ -530,7 +538,7 @@ export class GameEngine {
     return this.settings.powerupsEnabled && this.settings.powerupMode === 'earned';
   }
   private pickupsMode() {
-    return this.settings.powerupsEnabled && this.settings.powerupMode === 'pickups' && !!this.settings.center;
+    return this.settings.powerupsEnabled && this.settings.powerupMode === 'pickups' && this.hasZone();
   }
 
   usePowerup(id: string, power: unknown): GameEvent[] {
@@ -546,7 +554,8 @@ export class GameEngine {
     if (p.charges < 1) throw new Error('no power-up charges left');
     if ((p.powerCooldownUntil ?? 0) > t) throw new Error('power-ups are recharging');
 
-    const e: Extract<GameEvent, { type: 'powerup' }> = { type: 'powerup', at: t, playerId: id, power, audience: role };
+    // Everyone is told who used what. Only Proximity sense's result stays with the seekers.
+    const e: Extract<GameEvent, { type: 'powerup' }> = { type: 'powerup', at: t, playerId: id, power };
     const extra: GameEvent[] = [];
     switch (power) {
       case 'ghost':
@@ -568,7 +577,6 @@ export class GameEngine {
         if (z.nextShrinkAt === null) throw new Error('the zone has no shrink coming');
         this.zoneDelays.push({ fromStep: z.step + 1, ms: ZONE_DELAY_MS });
         e.nextShrinkAt = this.zone(t).nextShrinkAt;
-        e.audience = undefined; // everyone sees the zone move
         break;
       }
       case 'pulse':
@@ -581,7 +589,6 @@ export class GameEngine {
         if (this.freezeUntil > t) throw new Error('Freeze is already active');
         this.freezeUntil = t + FREEZE_MS;
         e.until = this.freezeUntil;
-        e.audience = undefined; // hiders get warned
         break;
     }
     p.charges--;
@@ -599,16 +606,15 @@ export class GameEngine {
 
   private tickPickups(t: number): GameEvent[] {
     if (!this.pickupsMode() || t < this.huntStartsAt) return [];
-    const c = this.settings.center!;
-    const r = this.zoneRadiusM(t);
-    this.pickups = this.pickups.filter((k) => haversineM(c, k) <= r); // the zone closed over them
+    this.pickups = this.pickups.filter((k) => this.zoneEdgeDistM(k, t) <= 0); // the zone closed over them
     if (t < this.nextPickupAt) return [];
     const max = this.maxPickups();
     const want = this.nextPickupAt === 0 ? max : 1;
     this.nextPickupAt = t + PICKUP_INTERVAL_MS;
     let count = 0;
     while (count < want && this.pickups.length < max) {
-      const spot = offsetM(c, r * 0.85 * Math.sqrt(this.rng()), this.rng() * 2 * Math.PI);
+      const spot = this.randomSpotInZone(t);
+      if (!spot) break;
       this.pickups.push({ id: `k${++this.pickupSeq}`, lat: spot.lat, lng: spot.lng, at: t });
       count++;
     }
@@ -616,6 +622,20 @@ export class GameEngine {
     const e: GameEvent = { type: 'pickups_spawned', at: t, count };
     this.events.push(e);
     return [e];
+  }
+
+  /** A random spot comfortably inside the current zone (not hugging the edge). */
+  private randomSpotInZone(t: number): LL | null {
+    const r = this.zoneRadiusM(t);
+    const poly = this.zonePolygon(this.zoneStepAt(t));
+    if (!poly) return offsetM(this.settings.center!, r * 0.85 * Math.sqrt(this.rng()), this.rng() * 2 * Math.PI);
+    const b = bounds(poly);
+    const margin = Math.min(15, r * 0.15);
+    for (let i = 0; i < 60; i++) {
+      const p = { lat: b.minLat + this.rng() * (b.maxLat - b.minLat), lng: b.minLng + this.rng() * (b.maxLng - b.minLng) };
+      if (signedDistToPolygonM(poly, p) <= -margin) return p;
+    }
+    return null;
   }
 
   /** Walking over a loot spot (within 20 m, allowing some GPS error) gives a charge. Not pushed to events here. */
@@ -674,6 +694,27 @@ export class GameEngine {
     return k;
   }
 
+  hasZone(): boolean {
+    const s = this.settings;
+    return s.shape === 'circle' ? !!s.center : (s.polygon?.length ?? 0) >= 3;
+  }
+
+  /** The drawn shape after `step` shrinks, scaled toward its centroid. Null for circles. */
+  zonePolygon(step: number): LL[] | null {
+    const s = this.settings;
+    if (s.shape === 'circle' || !s.polygon || s.polygon.length < 3) return null;
+    if (step === 0) return s.polygon;
+    return scalePolygon(s.polygon, polygonCentroid(s.polygon), this.radiusForStep(step) / s.radiusM);
+  }
+
+  /** Meters from the zone's edge: negative inside, positive outside. */
+  zoneEdgeDistM(p: LL, t = this.zoneClock()): number {
+    const step = this.zoneStepAt(t);
+    const poly = this.zonePolygon(step);
+    if (poly) return signedDistToPolygonM(poly, p);
+    return haversineM(this.settings.center!, p) - this.radiusForStep(step);
+  }
+
   /** Current play-area radius, accounting for shrinks. */
   zoneRadiusM(t = this.zoneClock()): number {
     return this.radiusForStep(this.zoneStepAt(t));
@@ -691,7 +732,11 @@ export class GameEngine {
         nextRadiusM = this.radiusForStep(step + 1);
       }
     }
-    return { step, radiusM, nextRadiusM, nextShrinkAt };
+    return {
+      step, radiusM, nextRadiusM, nextShrinkAt,
+      polygon: this.zonePolygon(step),
+      nextPolygon: nextShrinkAt === null ? null : this.zonePolygon(step + 1),
+    };
   }
 
   // ---- visibility (anti-cheat) -------------------------------------------

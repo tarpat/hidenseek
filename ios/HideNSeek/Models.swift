@@ -22,6 +22,8 @@ struct GameSettings: Codable, Equatable {
     var hiderSelfTag: Bool
     var center: LatLng?
     var radiusM: Double
+    var shape: String?
+    var polygon: [LatLng]?
     var allowLateJoin: Bool
     var lateJoinRole: String
     var chatEnabled: Bool
@@ -41,6 +43,17 @@ struct GameSettings: Codable, Equatable {
     var powerups: [String]?
     var powerupMode: String?
     var powerupCharges: Double?
+
+    var areaShape: AreaShape { AreaShape(rawValue: shape ?? "") ?? .circle }
+    var hasArea: Bool { areaShape == .circle ? center != nil : (polygon?.count ?? 0) >= 3 }
+    var areaSummary: String {
+        guard hasArea else { return "Not set" }
+        switch areaShape {
+        case .circle: return "Circle · \(Int(radiusM)) m radius"
+        case .rectangle: return "Rectangle"
+        case .polygon: return "Custom shape · \(polygon?.count ?? 0) points"
+        }
+    }
 
     var showSeekersToHiders: Bool {
         get { hidersSeeSeekers ?? false }
@@ -119,7 +132,9 @@ struct GameSettings: Codable, Equatable {
             default: return nil
             }
         }
-        if keys.contains("center") {
+        if areaShape != .circle, keys.contains(where: { ["shape", "polygon", "center"].contains($0) }) {
+            details.insert("Play area changed to a \(areaShape == .rectangle ? "rectangle" : "custom shape").", at: 0)
+        } else if keys.contains("center") || keys.contains("shape") {
             details.insert("Play area changed. Radius is \(radiusM.formatted()) m.", at: 0)
         } else if keys.contains("radiusM") {
             details.insert("Play area radius changed to \(radiusM.formatted()) m", at: 0)
@@ -133,6 +148,18 @@ struct Timing: Codable, Equatable {
     var huntStartsAt: Double
     var endsAt: Double
     var nextPingAt: Double
+}
+
+enum AreaShape: String, CaseIterable, Identifiable {
+    case circle, rectangle, polygon
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .circle: "Circle"
+        case .rectangle: "Rectangle"
+        case .polygon: "Draw"
+        }
+    }
 }
 
 enum Power: String, CaseIterable, Identifiable, Codable {
@@ -167,13 +194,11 @@ enum Power: String, CaseIterable, Identifiable, Codable {
         case .ghost: "You're left out of the next ping seekers see. Once per game."
         case .radar: "See every seeker's live location for 30 seconds."
         case .zone_delay: "Push the next zone shrink back 2 minutes."
-        case .pulse: "A ping right now that only seekers see. Hiders aren't told."
-        case .sense: "Find out whether any hider is within 150 m of you."
+        case .pulse: "A ping right now that only seekers see. Hiders are told you used it, but not where they showed up."
+        case .sense: "Find out whether any hider is within 150 m of you. Only seekers see the answer."
         case .freeze: "Every hider's live location shows to seekers for 60 seconds. Hiders are warned."
         }
     }
-    /// Whether the other team is told when it's used.
-    var isSecret: Bool { self != .zone_delay && self != .freeze }
 }
 
 enum PowerupMode: String, CaseIterable, Identifiable {
@@ -218,6 +243,8 @@ struct Zone: Codable, Equatable {
     var radiusM: Double
     var nextRadiusM: Double?
     var nextShrinkAt: Double?
+    var polygon: [LatLng]?
+    var nextPolygon: [LatLng]?
 }
 
 struct RosterEntry: Codable, Identifiable, Equatable {
@@ -289,6 +316,7 @@ struct GameEventMsg: Codable, Identifiable {
     var nextRadiusM: Double?
     var nextShrinkAt: Double?
     var number: Int?
+    var pct: Int?
     var seekersOnly: Bool?
     var power: String?
     var until: Double?
@@ -367,6 +395,9 @@ struct Geofence: Codable {
     var center: LatLng
     var radiusM: Double
     var finalRadiusM: Double?
+    var shape: String?
+    var polygon: [LatLng]?
+    var finalPolygon: [LatLng]?
 }
 
 struct Results: Codable {

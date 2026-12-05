@@ -16,6 +16,7 @@ import {
   type Room,
 } from './room';
 import { buildResults } from './stats';
+import { cleanPolygon, equivalentRadiusM, polygonCentroid } from './geo';
 
 export interface AppOptions {
   secret?: string; // key for encrypting restart snapshots (set SNAPSHOT_SECRET on Render!)
@@ -163,9 +164,15 @@ export function createApp(opts: AppOptions = {}) {
     for (const e of events) {
       const audience = 'audience' in e ? e.audience : undefined;
       if (audience && room.engine.status !== 'ended') {
-        // Team-only events (secret power-ups, seeker Pulses) go to that team and referees.
+        // Team-only events (seeker Pulses) go to that team and referees.
         for (const p of room.engine.players.values()) {
           if (p.role === audience || p.role === 'referee') room.send(p.id, { type: 'event', event: e });
+        }
+      } else if (e.type === 'powerup' && e.near !== undefined) {
+        // Everyone hears that Proximity sense was used; only seekers and referees get the answer.
+        const { near: _near, ...rest } = e;
+        for (const p of room.engine.players.values()) {
+          room.send(p.id, { type: 'event', event: p.role === 'seeker' || p.role === 'referee' ? e : rest });
         }
       } else {
         room.broadcast({ type: 'event', event: e }, e.type === 'settings_changed' ? e.by : undefined);
@@ -392,11 +399,17 @@ export function createApp(opts: AppOptions = {}) {
           return applySettings(room, member.id, sanitizeSettings(m.patch));
         case 'set_geofence': {
           needLeader();
+          if (m.shape === 'rectangle' || m.shape === 'polygon') {
+            const pts = cleanPolygon(m.points);
+            if (typeof pts === 'string') throw new Error(pts);
+            const radiusM = Math.round(equivalentRadiusM(pts));
+            return applySettings(room, member.id, { shape: m.shape, polygon: pts, center: polygonCentroid(pts), radiusM });
+          }
           const lat = num(m.lat, -90, 90);
           const lng = num(m.lng, -180, 180);
           const radius = num(m.radius, 10, 50_000);
           if (lat === null || lng === null || radius === null) throw new Error('bad geofence');
-          return applySettings(room, member.id, { center: { lat, lng }, radiusM: radius });
+          return applySettings(room, member.id, { shape: 'circle', polygon: undefined, center: { lat, lng }, radiusM: radius });
         }
         case 'start': {
           needLeader();

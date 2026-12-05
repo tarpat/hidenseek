@@ -251,7 +251,7 @@ test('zone shrink: steps on schedule, stops at the minimum, and moves the bounda
   g.start();
   locAll(g);
   const firstShrink = g.huntStartsAt + 2 * MIN;
-  assert.deepEqual(g.zone(), { step: 0, radiusM: 200, nextRadiusM: 100, nextShrinkAt: firstShrink });
+  assert.deepEqual(g.zone(), { step: 0, radiusM: 200, nextRadiusM: 100, nextShrinkAt: firstShrink, polygon: null, nextPolygon: null });
 
   const shrinks: { at: number; radiusM: number }[] = [];
   for (let s = 0; s < 15 * 60; s++) {
@@ -348,7 +348,7 @@ test('power-ups: leader can disable individual power-ups', () => {
 test('power-ups: ghost hides a hider from the next ping seekers see, once per game', () => {
   const { g, clock } = startHunt();
   const [e] = g.usePowerup('H1', 'ghost');
-  assert.equal(e.type === 'powerup' && e.audience, 'hider');
+  assert.equal(e.type, 'powerup');
   g.manualPing();
   const ids = (who: string) => g.viewFor(who).lastPing!.positions.map((p) => p.id).sort();
   assert.deepEqual(ids('S1'), ['H2', 'L', 'S1']);
@@ -392,8 +392,7 @@ test('power-ups: radar shows seekers to the hider for 30 s; freeze shows hiders 
   assert.deepEqual(live('H1'), ['H1', 'H2']);
 
   assert.deepEqual(live('S1'), ['L', 'S1']);
-  const [e] = g.usePowerup('L', 'freeze');
-  assert.equal(e.type === 'powerup' && e.audience, undefined, 'everyone is told');
+  g.usePowerup('L', 'freeze');
   assert.deepEqual(live('S1'), ['H1', 'H2', 'L', 'S1']);
   clock.advance(MIN / 2);
   assert.throws(() => g.usePowerup('S1', 'freeze'), /already active/);

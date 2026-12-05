@@ -149,8 +149,16 @@ struct ResultsView: View {
         VStack(spacing: 10) {
             Map(initialPosition: .automatic) {
                 if let g = results.geofence {
-                    MapCircle(center: g.center.coordinate, radius: g.radiusM).foregroundStyle(.orange.opacity(0.06)).stroke(.orange, lineWidth: 2)
-                    if let f = g.finalRadiusM, f < g.radiusM {
+                    if let poly = g.polygon, poly.count >= 3 {
+                        MapPolygon(coordinates: poly.map(\.coordinate)).foregroundStyle(.orange.opacity(0.06)).stroke(.orange, lineWidth: 2)
+                        if let f = g.finalPolygon, let r = g.finalRadiusM, r < g.radiusM {
+                            MapPolygon(coordinates: f.map(\.coordinate)).foregroundStyle(.clear)
+                                .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                        }
+                    } else {
+                        MapCircle(center: g.center.coordinate, radius: g.radiusM).foregroundStyle(.orange.opacity(0.06)).stroke(.orange, lineWidth: 2)
+                    }
+                    if g.polygon == nil, let f = g.finalRadiusM, f < g.radiusM {
                         MapCircle(center: g.center.coordinate, radius: f).foregroundStyle(.clear)
                             .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                     }

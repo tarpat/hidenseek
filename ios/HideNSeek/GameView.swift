@@ -42,7 +42,7 @@ struct GameView: View {
         }
         .sheet(isPresented: $showGeofence) {
             NavigationStack {
-                if let s = client.state?.settings { GeofenceEditorView(initialCenter: s.center, initialRadius: s.radiusM) }
+                if let s = client.state?.settings { GeofenceEditorView(settings: s) }
             }
         }
         .confirmationDialog("End the game for everyone?", isPresented: $confirmEnd) {
@@ -112,7 +112,14 @@ struct GameMap: View {
         let liveIDs = Set((s?.live ?? []).map(\.id))
         Map(position: $camera) {
             UserAnnotation()
-            if let g = s?.settings, let c = g.center {
+            if let g = s?.settings, g.areaShape != .circle, let poly = s?.zone?.polygon ?? g.polygon, poly.count >= 3 {
+                MapPolygon(coordinates: poly.map(\.coordinate)).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
+                // Preview of the next, smaller zone
+                if let next = s?.zone?.nextPolygon {
+                    MapPolygon(coordinates: next.map(\.coordinate)).foregroundStyle(.clear)
+                        .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                }
+            } else if let g = s?.settings, let c = g.center {
                 MapCircle(center: c.coordinate, radius: s?.zone?.radiusM ?? g.radiusM).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
                 // Preview of the next, smaller zone
                 if let next = s?.zone?.nextRadiusM {
@@ -189,7 +196,8 @@ struct HUDView: View {
                             Label("Ping \(Fmt.clock(t.nextPingAt - now))", systemImage: "dot.radiowaves.left.and.right").font(.subheadline.bold())
                         }
                         if !s.paused, let z = s.zone, let at = z.nextShrinkAt, let r = z.nextRadiusM, now < at {
-                            Label("Zone → \(Fmt.dist(r, metric: client.metric)) in \(Fmt.clock(at - now))", systemImage: "circle.dashed")
+                            let target = s.settings.areaShape == .circle ? Fmt.dist(r, metric: client.metric) : "\(Int((r / s.settings.radiusM * 100).rounded()))%"
+                            Label("Zone → \(target) in \(Fmt.clock(at - now))", systemImage: "circle.dashed")
                                 .font(.caption.bold()).foregroundStyle(at - now < 60_000 ? .red : .primary).monospacedDigit()
                         }
                         Text("\(s.hidersLeft) hider\(s.hidersLeft == 1 ? "" : "s") left").font(.subheadline)

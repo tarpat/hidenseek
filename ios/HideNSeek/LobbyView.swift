@@ -53,15 +53,15 @@ struct LobbyView: View {
                             LabeledContent("Rules", value: "\(Fmt.duration(s.headStartMs)) head start · \(Fmt.duration(s.durationMs)) hunt")
                         }
                         NavigationLink {
-                            GeofenceEditorView(initialCenter: s.center, initialRadius: s.radiusM)
+                            GeofenceEditorView(settings: s)
                         } label: {
-                            LabeledContent("Play area", value: s.center == nil ? "Not set" : "\(Int(s.radiusM)) m radius")
+                            LabeledContent("Play area", value: s.areaSummary)
                         }
                     }
                     Section {
                         Button("Start game") { client.startGame() }.disabled(problem != nil).bold()
                         if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
-                        else if s.center == nil { Text("No play area is set, so players won't be kept inside a boundary.").font(.footnote).foregroundStyle(.orange) }
+                        else if !s.hasArea { Text("No play area is set, so players won't be kept inside a boundary.").font(.footnote).foregroundStyle(.orange) }
                     }
                 } else {
                     Section { Text("Keep the app open until the leader starts the game.").foregroundStyle(.secondary) }
@@ -149,6 +149,10 @@ struct GameSettingsView: View {
             radii.append(next)
         }
         let path = radii.map { "\(Int($0)) m" }.joined(separator: " → ")
+        if s.areaShape != .circle {
+            let pct = radii.map { "\(Int(($0 / s.radiusM * 100).rounded()))%" }.joined(separator: " → ")
+            return "First shrink \(Fmt.duration(s.zoneShrinkStart)) into the hunt, then every \(Fmt.duration(s.zoneShrinkInterval)). Your shape shrinks toward its middle, keeping its outline: \(pct) of its original size. The next zone shows as a dashed red outline."
+        }
         return "First shrink \(Fmt.duration(s.zoneShrinkStart)) into the hunt, then every \(Fmt.duration(s.zoneShrinkInterval)). \(path). The next zone shows as a dashed red circle."
     }
 
@@ -306,76 +310,5 @@ private struct GameDurationPicker: View {
         .frame(minWidth: 0, maxWidth: .infinity)
         .clipped()
         .contentShape(Rectangle())
-    }
-}
-
-struct GeofenceEditorView: View {
-    @Environment(GameClient.self) private var client
-    @Environment(\.dismiss) private var dismiss
-    @State private var center: CLLocationCoordinate2D?
-    @State private var radius: Double
-    @State private var camera: MapCameraPosition
-    @State private var locating = false
-    @State private var locationError = false
-
-    init(initialCenter: LatLng?, initialRadius: Double) {
-        _center = State(initialValue: initialCenter?.coordinate)
-        _radius = State(initialValue: initialRadius)
-        if let c = initialCenter {
-            _camera = State(initialValue: .region(MKCoordinateRegion(center: c.coordinate, latitudinalMeters: initialRadius * 3, longitudinalMeters: initialRadius * 3)))
-        } else {
-            _camera = State(initialValue: .automatic)
-        }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            MapReader { proxy in
-                Map(position: $camera) {
-                    if let c = center {
-                        MapCircle(center: c, radius: radius).foregroundStyle(.orange.opacity(0.15)).stroke(.orange, lineWidth: 3)
-                        Marker("Center", coordinate: c).tint(.orange)
-                    }
-                }
-                .mapControls { MapCompass() }
-                .onTapGesture { point in
-                    if let c = proxy.convert(point, from: .local) { locating = false; center = c; commit() }
-                }
-            }
-            VStack(spacing: 10) {
-                Text(center == nil ? "Tap the map to place the center of the play area" : "Radius: \(Int(radius)) m").font(.subheadline.bold())
-                Slider(value: $radius, in: 50...3000, step: 10) { editing in if !editing { commit() } }
-                HStack {
-                    Button(locating ? "Finding your location…" : "Use my location") { locating = true }
-                        .buttonStyle(.bordered)
-                        .disabled(locating)
-                    Spacer()
-                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
-                }
-            }
-            .padding()
-            .background(.regularMaterial)
-        }
-        .navigationTitle("Play area")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: locating) {
-            guard locating else { return }
-            let coordinate = await client.requestPlayAreaLocation()
-            guard !Task.isCancelled, locating else { return }
-            locating = false
-            guard let coordinate else { locationError = true; return }
-            center = coordinate
-            camera = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: radius * 3, longitudinalMeters: radius * 3))
-            commit()
-        }
-        .alert("Location unavailable", isPresented: $locationError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Check location access in Settings or tap the map to place the center.")
-        }
-    }
-
-    private func commit() {
-        if let c = center { client.setGeofence(center: c, radius: radius) }
     }
 }

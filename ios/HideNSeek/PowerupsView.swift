@@ -10,7 +10,7 @@ struct PowerupSettingsView: View {
             Section {
                 Toggle("Power-ups", isOn: $s.powerupsOn)
             } footer: {
-                Text("Give players one-shot abilities that bend the rules for a moment. The server checks every use, so they can't be faked.")
+                Text("Give players one-shot abilities that bend the rules for a moment. Everyone is told whenever one is used. The server checks every use, so they can't be faked.")
             }
             if s.powerupsOn {
                 Section {
@@ -23,7 +23,7 @@ struct PowerupSettingsView: View {
                 } header: { Text("Charges") } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(s.powerMode.detail)
-                        if s.powerMode == .pickups && s.center == nil {
+                        if s.powerMode == .pickups && !s.hasArea {
                             Text("Set a play area first, or no spots will appear.").foregroundStyle(.orange)
                         }
                         Text("Each use costs one charge, and a player has to wait a minute between uses.")
@@ -107,7 +107,7 @@ struct PowerupSheet: View {
             .confirmationDialog("Use \(confirm?.title ?? "")?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), presenting: confirm) { power in
                 Button("Use \(power.title)") { client.usePowerup(power); dismiss() }
             } message: { power in
-                Text(power.detail + (power.isSecret ? "" : " The other team will be told."))
+                Text(power.detail + " Everyone will be told you used it.")
             }
         }
         .presentationDetents([.medium, .large])
