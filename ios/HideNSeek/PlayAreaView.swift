@@ -5,7 +5,7 @@ import SwiftUI
 /// to resize or the middle handle to move it) or a drawn boundary (tap to place each corner).
 /// Circles save as you edit; rectangles and drawn shapes save with the Save button, so other
 /// players aren't spammed with a change for every tap.
-struct GeofenceEditorView: View {
+struct GeofenceEditorView: View, Equatable {
     @Environment(GameClient.self) private var client
     @Environment(\.dismiss) private var dismiss
     @State private var shape: AreaShape
@@ -19,7 +19,15 @@ struct GeofenceEditorView: View {
     @State private var locating = false
     @State private var locationError = false
 
+    private let hadArea: Bool
+
     static let maxPoints = 50
+    /// With no area yet, the editor opens on about a 1 mile × 1 mile view around you.
+    static let startSpanM: Double = 1609
+
+    /// `settings` is only read once, to seed the editor. Treating every copy as equal stops the
+    /// editor (and its map) from re-rendering each time the server sends new game state.
+    static func == (_: Self, _: Self) -> Bool { true }
 
     init(settings s: GameSettings) {
         _shape = State(initialValue: s.areaShape)
@@ -28,6 +36,7 @@ struct GeofenceEditorView: View {
         let poly = (s.polygon ?? []).map(\.coordinate)
         _corners = State(initialValue: s.areaShape == .rectangle && poly.count == 4 ? [poly[0], poly[2]] : [])
         _points = State(initialValue: s.areaShape == .polygon ? poly : [])
+        hadArea = s.hasArea
         if s.areaShape != .circle, !poly.isEmpty {
             _camera = State(initialValue: .region(Self.region(fitting: poly)))
         } else if let c = s.center {
@@ -40,11 +49,17 @@ struct GeofenceEditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             MapReader { proxy in
-                Map(position: $camera) { mapContent(proxy) }
-                    .mapControls { MapCompass() }
-                    .onTapGesture { point in
-                        if let c = proxy.convert(point, from: .local) { tapped(c) }
-                    }
+                Map(position: $camera) {
+                    UserAnnotation()
+                    mapContent(proxy)
+                }
+                // Flat, without points of interest: much lighter than 3D terrain and buildings, and
+                // easier to read when marking out an area.
+                .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
+                .mapControls { MapCompass() }
+                .onTapGesture { point in
+                    if let c = proxy.convert(point, from: .local) { tapped(c) }
+                }
             }
             controls
                 .padding()
@@ -52,6 +67,7 @@ struct GeofenceEditorView: View {
         }
         .navigationTitle("Play area")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await centerOnMeIfNew() }
         .task(id: locating) {
             guard locating else { return }
             let coordinate = await client.requestPlayAreaLocation()
@@ -61,7 +77,8 @@ struct GeofenceEditorView: View {
                 locationError = true
                 return
             }
-            camera = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: radius * 3, longitudinalMeters: radius * 3))
+            let span = shape == .circle ? radius * 3 : Self.startSpanM
+            camera = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: span, longitudinalMeters: span))
             if shape == .circle {
                 center = coordinate
                 commitCircle()
@@ -72,6 +89,18 @@ struct GeofenceEditorView: View {
         } message: {
             Text("Check location access in Settings or tap the map instead.")
         }
+    }
+
+    /// No area set yet: show about a square mile around the player. Uses the last known location
+    /// right away, then a fresh fix, unless the leader has already started placing the area.
+    private func centerOnMeIfNew() async {
+        guard !hadArea else { return }
+        func show(_ c: CLLocationCoordinate2D) {
+            guard center == nil, corners.isEmpty, points.isEmpty else { return }
+            camera = .region(MKCoordinateRegion(center: c, latitudinalMeters: Self.startSpanM, longitudinalMeters: Self.startSpanM))
+        }
+        if let known = client.myLocation?.coordinate { show(known) }
+        if let fresh = await client.requestPlayAreaLocation(), !Task.isCancelled { show(fresh) }
     }
 
     // MARK: Map

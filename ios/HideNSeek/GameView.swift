@@ -42,7 +42,7 @@ struct GameView: View {
         }
         .sheet(isPresented: $showGeofence) {
             NavigationStack {
-                if let s = client.state?.settings { GeofenceEditorView(settings: s) }
+                if let s = client.state?.settings { GeofenceEditorView(settings: s).equatable() }
             }
         }
     }

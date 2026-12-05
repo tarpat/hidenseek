@@ -57,7 +57,7 @@ struct LobbyView: View {
                             LabeledContent("Rules", value: "\(Fmt.duration(s.headStartMs)) head start · \(Fmt.duration(s.durationMs)) hunt")
                         }
                         NavigationLink {
-                            GeofenceEditorView(settings: s)
+                            GeofenceEditorView(settings: s).equatable()
                         } label: {
                             LabeledContent("Play area", value: s.areaSummary)
                         }
