@@ -232,7 +232,9 @@ export function buildResults({ engine, tracks, departed }: ResultsInput) {
     huntStartsAt: engine.huntStartsAt,
     endsAt: engine.endsAt,
     endedAt,
-    geofence: engine.settings.center ? { center: engine.settings.center, radiusM: engine.settings.radiusM } : null,
+    geofence: engine.settings.center
+      ? { center: engine.settings.center, radiusM: engine.settings.radiusM, finalRadiusM: engine.zoneRadiusM() }
+      : null,
     pings: engine.pings,
     events: engine.events,
     players,

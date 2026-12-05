@@ -160,7 +160,17 @@ export function createApp(opts: AppOptions = {}) {
 
   function emit(room: Room, events: GameEvent[]) {
     if (!events.length) return;
-    for (const e of events) room.broadcast({ type: 'event', event: e }, e.type === 'settings_changed' ? e.by : undefined);
+    for (const e of events) {
+      const audience = 'audience' in e ? e.audience : undefined;
+      if (audience && room.engine.status !== 'ended') {
+        // Team-only events (secret power-ups, seeker Pulses) go to that team and referees.
+        for (const p of room.engine.players.values()) {
+          if (p.role === audience || p.role === 'referee') room.send(p.id, { type: 'event', event: e });
+        }
+      } else {
+        room.broadcast({ type: 'event', event: e }, e.type === 'settings_changed' ? e.by : undefined);
+      }
+    }
     room.pushStates();
     room.snapshotDirty = true;
     if (events.some((e) => e.type === 'ended') && !room.endedHandled) onEnded(room);
@@ -421,6 +431,10 @@ export function createApp(opts: AppOptions = {}) {
           return emit(room, eng.tag(member.id, String(m.hiderId)));
         case 'self_tag':
           return emit(room, eng.selfTag(member.id));
+
+        // --- power-ups ---
+        case 'use_powerup':
+          return emit(room, eng.usePowerup(member.id, m.power));
 
         // --- chat ---
         case 'chat': {

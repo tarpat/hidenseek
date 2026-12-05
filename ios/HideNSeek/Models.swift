@@ -30,10 +30,57 @@ struct GameSettings: Codable, Equatable {
     var seekersSeeEachOther: Bool
     var hidersSeeSeekers: Bool?
     var awards: Bool
+    // Shrinking zone. Optional so older servers and snapshots still decode.
+    var shrinkEnabled: Bool?
+    var shrinkStartMs: Double?
+    var shrinkIntervalMs: Double?
+    var shrinkPct: Double?
+    var shrinkMinRadiusM: Double?
+    // Power-ups. Optional for the same reason.
+    var powerupsEnabled: Bool?
+    var powerups: [String]?
+    var powerupMode: String?
+    var powerupCharges: Double?
 
     var showSeekersToHiders: Bool {
         get { hidersSeeSeekers ?? false }
         set { hidersSeeSeekers = newValue }
+    }
+    var zoneShrinks: Bool {
+        get { shrinkEnabled ?? false }
+        set { shrinkEnabled = newValue }
+    }
+    var zoneShrinkStart: Double {
+        get { shrinkStartMs ?? 10 * 60_000 }
+        set { shrinkStartMs = newValue }
+    }
+    var zoneShrinkInterval: Double {
+        get { shrinkIntervalMs ?? 5 * 60_000 }
+        set { shrinkIntervalMs = newValue }
+    }
+    var zoneShrinkPct: Double {
+        get { shrinkPct ?? 25 }
+        set { shrinkPct = newValue }
+    }
+    var zoneMinRadius: Double {
+        get { shrinkMinRadiusM ?? 50 }
+        set { shrinkMinRadiusM = newValue }
+    }
+    var powerupsOn: Bool {
+        get { powerupsEnabled ?? false }
+        set { powerupsEnabled = newValue }
+    }
+    var enabledPowers: Set<Power> {
+        get { Set((powerups ?? Power.allCases.map(\.rawValue)).compactMap(Power.init(rawValue:))) }
+        set { powerups = Power.allCases.filter(newValue.contains).map(\.rawValue) }
+    }
+    var powerMode: PowerupMode {
+        get { PowerupMode(rawValue: powerupMode ?? "") ?? .charges }
+        set { powerupMode = newValue.rawValue }
+    }
+    var startingCharges: Int {
+        get { Int(powerupCharges ?? 2) }
+        set { powerupCharges = Double(newValue) }
     }
 
     func describeChanges(_ keys: [String]) -> [String] {
@@ -58,6 +105,17 @@ struct GameSettings: Codable, Equatable {
             case "seekersSeeEachOther": return toggle("Seekers see each other live", seekersSeeEachOther)
             case "hidersSeeSeekers": return toggle("Hiders see seekers live", showSeekersToHiders)
             case "awards": return toggle("End-of-game awards", awards)
+            case "shrinkEnabled": return toggle("Shrinking zone", zoneShrinks)
+            case "shrinkStartMs": return "First zone shrink: \(Fmt.duration(zoneShrinkStart)) into the hunt"
+            case "shrinkIntervalMs": return "Zone shrinks every \(Fmt.duration(zoneShrinkInterval))"
+            case "shrinkPct": return "Each shrink: -\(Int(zoneShrinkPct))% radius"
+            case "shrinkMinRadiusM": return "Smallest zone: \(Int(zoneMinRadius)) m"
+            case "powerupsEnabled": return toggle("Power-ups", powerupsOn)
+            case "powerupMode": return "Power-ups: \(powerMode.title.lowercased())"
+            case "powerupCharges": return "Starting power-up charges: \(startingCharges)"
+            case "powerups":
+                let names = Power.allCases.filter(enabledPowers.contains).map(\.title)
+                return names.isEmpty ? "No power-ups allowed" : "Power-ups allowed: \(names.joined(separator: ", "))"
             default: return nil
             }
         }
@@ -75,6 +133,91 @@ struct Timing: Codable, Equatable {
     var huntStartsAt: Double
     var endsAt: Double
     var nextPingAt: Double
+}
+
+enum Power: String, CaseIterable, Identifiable, Codable {
+    case decoy, ghost, radar, zone_delay, pulse, sense, freeze
+    var id: String { rawValue }
+    var role: Role { [.pulse, .sense, .freeze].contains(self) ? .seeker : .hider }
+    var title: String {
+        switch self {
+        case .decoy: "Decoy"
+        case .ghost: "Ghost"
+        case .radar: "Radar"
+        case .zone_delay: "Zone delay"
+        case .pulse: "Pulse"
+        case .sense: "Proximity sense"
+        case .freeze: "Freeze"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .decoy: "person.2.wave.2.fill"
+        case .ghost: "eye.slash.fill"
+        case .radar: "scope"
+        case .zone_delay: "hourglass"
+        case .pulse: "dot.radiowaves.left.and.right"
+        case .sense: "sensor.tag.radiowaves.forward.fill"
+        case .freeze: "snowflake"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .decoy: "At the next ping, seekers see you 50–120 m from where you really are."
+        case .ghost: "You're left out of the next ping seekers see. Once per game."
+        case .radar: "See every seeker's live location for 30 seconds."
+        case .zone_delay: "Push the next zone shrink back 2 minutes."
+        case .pulse: "A ping right now that only seekers see. Hiders aren't told."
+        case .sense: "Find out whether any hider is within 150 m of you."
+        case .freeze: "Every hider's live location shows to seekers for 60 seconds. Hiders are warned."
+        }
+    }
+    /// Whether the other team is told when it's used.
+    var isSecret: Bool { self != .zone_delay && self != .freeze }
+}
+
+enum PowerupMode: String, CaseIterable, Identifiable {
+    case charges, earned, pickups
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .charges: "Starting charges"
+        case .earned: "Earned"
+        case .pickups: "Map pickups"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .charges: "Everyone starts with the same number of charges."
+        case .earned: "Seekers earn a charge for each tag. Hiders earn one for every ping they survive."
+        case .pickups: "Power-up spots appear inside the play area. Walk within 20 m of one to grab a charge. Needs a play area."
+        }
+    }
+}
+
+struct PickupPos: Codable, Identifiable, Equatable {
+    var id: String
+    var lat: Double
+    var lng: Double
+    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lng) }
+}
+
+struct PowerState: Codable, Equatable {
+    var charges: Int
+    var cooldownUntil: Double
+    var ghostUsed: Bool
+    var ghostPending: Bool
+    var decoyPending: Bool
+    var radarUntil: Double
+    var freezeUntil: Double
+    var pickups: [PickupPos]
+}
+
+struct Zone: Codable, Equatable {
+    var step: Int
+    var radiusM: Double
+    var nextRadiusM: Double?
+    var nextShrinkAt: Double?
 }
 
 struct RosterEntry: Codable, Identifiable, Equatable {
@@ -106,6 +249,7 @@ struct PingPos: Codable, Equatable {
 struct PingMsg: Codable, Equatable {
     var seq: Int
     var at: Double
+    var seekersOnly: Bool?
     var positions: [PingPos]
 }
 
@@ -117,11 +261,13 @@ struct GameState: Codable {
     var paused: Bool
     var timing: Timing
     var settings: GameSettings
+    var zone: Zone?
     var roster: [RosterEntry]
     var hidersLeft: Int
     var live: [LivePos]
     var lastPing: PingMsg?
     var winner: String?
+    var powerups: PowerState?
 }
 
 struct GameEventMsg: Codable, Identifiable {
@@ -138,6 +284,17 @@ struct GameEventMsg: Codable, Identifiable {
     var changeId: String?
     var changedKeys: [String]?
     var settings: GameSettings?
+    var step: Int?
+    var radiusM: Double?
+    var nextRadiusM: Double?
+    var nextShrinkAt: Double?
+    var number: Int?
+    var seekersOnly: Bool?
+    var power: String?
+    var until: Double?
+    var near: Bool?
+    var pickupId: String?
+    var count: Int?
     var id: String { changeId ?? "\(type)-\(at)-\(playerId ?? "")" }
 }
 
@@ -209,6 +366,7 @@ struct Award: Codable, Identifiable {
 struct Geofence: Codable {
     var center: LatLng
     var radiusM: Double
+    var finalRadiusM: Double?
 }
 
 struct Results: Codable {

@@ -10,6 +10,7 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 
 - [How a game works](#how-a-game-works)
 - [Features](#features)
+- [Power-ups](#power-ups)
 - [Tech stack](#tech-stack)
 - [Architecture](#architecture)
 - [Getting started](#getting-started)
@@ -27,7 +28,7 @@ For the full requirements and the reasoning behind the design, see [SPEC.md](SPE
 3. **Head start.** When the game starts, hiders get a head start (5 minutes by default) to hide. Seekers wait.
 4. **Hunt.** The first ping fires when the head start ends, and then one fires every 5 minutes. At every ping, **everyone sees everyone's location** as of that moment. Between pings, teammates' locations are live by default. The leader can also let hiders track seekers live. The hunt lasts 30 minutes by default.
 5. **Tag.** A seeker who catches a hider in person taps **Tag** in the app, and the hider becomes a seeker. Hiders can also mark themselves tagged.
-6. **Stay inside.** A player who leaves the play area triggers an alert to everyone with their location. Hiders then have 60 seconds to get back or they become seekers. Seekers who leave just get a warning. A hider who stops sharing their location for 2 minutes also becomes a seeker.
+6. **Stay inside.** A player who leaves the play area triggers an alert to everyone with their location. Hiders then have 60 seconds to get back or they become seekers. Seekers who leave just get a warning. A hider who stops sharing their location for 2 minutes also becomes a seeker. If the leader turns on the **shrinking zone**, the play area gets smaller in steps during the hunt. The next, smaller zone shows on the map as a dashed red circle, with a countdown to the shrink.
 7. **Win.** Seekers win if every hider is tagged before time runs out. Hiders win if at least one is still free when the clock ends.
 8. **Results.** The end screen shows everyone's route on one map, plus stats, awards and a speed chart.
 
@@ -39,6 +40,8 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Join codes, share links, and automatic rejoin if the app crashes or loses signal
 - Manual or random role assignment, plus a leader who can instead act as a referee who sees everyone
 - Circular play area with live out-of-bounds handling that tolerates GPS noise
+- Optional shrinking zone (off by default). The leader sets when the first shrink happens (10 minutes into the hunt by default), how often it repeats (every 5 minutes), how much of the radius each shrink removes (25%), and the smallest the zone can get (50 m). Everyone sees the next zone and a countdown in advance, and the results map shows the final zone.
+- Optional power-ups (off by default), set up on their own **Game rules → Power-ups** page. The leader picks which power-ups are allowed and how players get charges. See [Power-ups](#power-ups).
 - Server-enforced visibility based on player roles and the leader's settings between pings
 - Pause and resume, a manual "ping now", leader role changes, and removing players
 - Late joining (leader setting), and automatic leader hand-over if the leader disconnects
@@ -60,6 +63,26 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 - Profile and past games are stored only on the phone
 - Chat and media are stored only on the phones. The server just relays them briefly.
 - If the free server restarts mid-game, the phones hand back an encrypted snapshot and the game resumes
+
+## Power-ups
+
+When the leader turns power-ups on, each use costs one charge, and a player has to wait 1 minute between uses. Power-ups unlock when the head start ends. The server checks every use and applies its effect, so a modified app can't fake one.
+
+| Power-up | Team | Effect | Who's told |
+|---|---|---|---|
+| Decoy | Hiders | At the next ping seekers see, you appear 50–120 m from your real spot | Hiders |
+| Ghost | Hiders | You're left out of the next ping seekers see. Once per game. | Hiders |
+| Radar | Hiders | See every seeker's live location for 30 seconds | Hiders |
+| Zone delay | Hiders | Push the next zone shrink back 2 minutes (needs the shrinking zone) | Everyone |
+| Pulse | Seekers | A ping right now that only seekers see | Seekers |
+| Proximity sense | Seekers | Find out whether any hider is within 150 m | Seekers |
+| Freeze | Seekers | Every hider's live location shows to seekers for 60 seconds | Everyone |
+
+Players get charges in one of three ways, chosen by the leader:
+
+- **Starting charges:** everyone starts with the same number (1–10, 2 by default).
+- **Earned:** seekers get a charge for each tag, and hiders get one for every scheduled ping they survive.
+- **Map pickups:** power-up spots appear inside the play area during the hunt (2–6 at a time, depending on the number of players, with a new one every 2 minutes). Walking within 20 m of a spot claims it. Spots the shrinking zone closes over disappear.
 
 ## Tech stack
 

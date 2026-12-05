@@ -131,6 +131,27 @@ struct GameSettingsView: View {
         }
     }
 
+    private var powerupSummary: String {
+        guard s.powerupsOn else { return "Off" }
+        let n = s.enabledPowers.count
+        return "\(n) of \(Power.allCases.count) · \(s.powerMode.title)"
+    }
+
+    /// e.g. "500 m → 375 m → 281 m … over 4 shrinks", based on the current hunt length.
+    private var shrinkSummary: String {
+        let available = s.durationMs - s.zoneShrinkStart
+        guard available > 0 else { return "The first shrink is after the hunt ends, so the zone won't shrink." }
+        let count = Int(((available - 1) / s.zoneShrinkInterval).rounded(.down)) + 1
+        var radii = [s.radiusM]
+        while radii.count <= count {
+            let next = max(min(s.zoneMinRadius, s.radiusM), (s.radiusM * pow(1 - s.zoneShrinkPct / 100, Double(radii.count))).rounded())
+            if next >= radii.last! { break }
+            radii.append(next)
+        }
+        let path = radii.map { "\(Int($0)) m" }.joined(separator: " → ")
+        return "First shrink \(Fmt.duration(s.zoneShrinkStart)) into the hunt, then every \(Fmt.duration(s.zoneShrinkInterval)). \(path). The next zone shows as a dashed red circle."
+    }
+
     var body: some View {
         Form {
             Section("Timing") {
@@ -144,6 +165,28 @@ struct GameSettingsView: View {
                 durationRow(.offlineHider)
             } header: { Text("Rules") } footer: {
                 Text("Hiders who stay outside the play area past the grace period, or who stop sharing their location, become seekers.")
+            }
+            Section {
+                Toggle("Shrinking zone", isOn: $s.zoneShrinks)
+                if s.zoneShrinks {
+                    durationRow(.shrinkStart)
+                    durationRow(.shrinkInterval)
+                    Stepper("Each shrink: -\(Int(s.zoneShrinkPct))% radius", value: $s.zoneShrinkPct, in: 5...75, step: 5)
+                    Stepper("Smallest zone: \(Int(s.zoneMinRadius)) m", value: $s.zoneMinRadius, in: 10...1000, step: 10)
+                }
+            } header: { Text("Shrinking zone") } footer: {
+                if s.zoneShrinks {
+                    Text(shrinkSummary)
+                } else {
+                    Text("The play area gets smaller during the hunt, pushing hiders toward the middle.")
+                }
+            }
+            Section {
+                NavigationLink {
+                    PowerupSettingsView(s: $s)
+                } label: {
+                    LabeledContent("Power-ups", value: powerupSummary)
+                }
             }
             Section("Players") {
                 Toggle("Hiders can mark themselves tagged", isOn: $s.hiderSelfTag)
@@ -178,10 +221,12 @@ private enum GameDurationSetting: String, Identifiable {
     case ping = "Ping interval"
     case grace = "Out-of-bounds grace"
     case offlineHider = "Offline hider conversion"
+    case shrinkStart = "First shrink after"
+    case shrinkInterval = "Shrink every"
 
     var id: Self { self }
-    var allowsZero: Bool { self != .hunt && self != .ping }
-    var maximumHours: Int { self == .hunt ? 6 : 1 }
+    var allowsZero: Bool { self != .hunt && self != .ping && self != .shrinkInterval }
+    var maximumHours: Int { self == .hunt || self == .shrinkStart ? 6 : 1 }
 
     var keyPath: WritableKeyPath<GameSettings, Double> {
         switch self {
@@ -190,6 +235,8 @@ private enum GameDurationSetting: String, Identifiable {
         case .ping: return \.pingIntervalMs
         case .grace: return \.graceMs
         case .offlineHider: return \.darkHiderMs
+        case .shrinkStart: return \.zoneShrinkStart
+        case .shrinkInterval: return \.zoneShrinkInterval
         }
     }
 }

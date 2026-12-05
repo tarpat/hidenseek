@@ -7,6 +7,7 @@ struct GameView: View {
     @State private var showChat = false
     @State private var showRoster = false
     @State private var showTag = false
+    @State private var showPowerups = false
     @State private var showSettings = false
     @State private var showGeofence = false
     @State private var confirmEnd = false
@@ -24,6 +25,7 @@ struct GameView: View {
                     .font(.footnote.bold()).padding(10).frame(maxWidth: .infinity).background(.red, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
                 }
                 OOBWarning()
+                PowerupStatus()
                 Spacer()
                 bottomBar
             }
@@ -32,6 +34,7 @@ struct GameView: View {
         .sheet(isPresented: $showChat) { ChatView() }
         .sheet(isPresented: $showRoster) { RosterSheet() }
         .sheet(isPresented: $showTag) { TagSheet() }
+        .sheet(isPresented: $showPowerups) { PowerupSheet() }
         .sheet(isPresented: $showSettings) {
             NavigationStack {
                 if let s = client.state?.settings { GameSettingsView(initial: s).toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showSettings = false } } } }
@@ -56,6 +59,9 @@ struct GameView: View {
         HStack(spacing: 10) {
             barButton("bubble.left.and.bubble.right.fill", badge: client.unread.values.reduce(0, +)) { showChat = true }
             barButton("person.3.fill") { showRoster = true }
+            if let p = client.state?.powerups, client.myRole == .hider || client.myRole == .seeker {
+                barButton("bolt.fill", badge: p.charges) { showPowerups = true }
+            }
             if client.myRole == .seeker {
                 Button { showTag = true } label: { Label("Tag", systemImage: "hand.tap.fill").font(.headline).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).tint(.red).controlSize(.large)
@@ -107,7 +113,12 @@ struct GameMap: View {
         Map(position: $camera) {
             UserAnnotation()
             if let g = s?.settings, let c = g.center {
-                MapCircle(center: c.coordinate, radius: g.radiusM).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
+                MapCircle(center: c.coordinate, radius: s?.zone?.radiusM ?? g.radiusM).foregroundStyle(.orange.opacity(0.07)).stroke(.orange, lineWidth: 3)
+                // Preview of the next, smaller zone
+                if let next = s?.zone?.nextRadiusM {
+                    MapCircle(center: c.coordinate, radius: next).foregroundStyle(.clear)
+                        .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                }
             }
             // Live positions shared with this player
             ForEach((s?.live ?? []).filter { $0.id != client.myID }) { p in
@@ -117,6 +128,14 @@ struct GameMap: View {
             if let ping = s?.lastPing {
                 ForEach(ping.positions.filter { $0.id != client.myID && !liveIDs.contains($0.id) }, id: \.id) { pos in
                     Annotation("\(client.name(pos.id)) · \(Fmt.ago(client.serverNow - ping.at))", coordinate: pos.coordinate) { dot(pos.id, faded: true) }
+                }
+            }
+            // Power-up spots (pickups mode)
+            ForEach(s?.powerups?.pickups ?? []) { k in
+                Annotation("Power-up", coordinate: k.coordinate) {
+                    Image(systemName: "bolt.fill").font(.callout.bold()).foregroundStyle(.black)
+                        .padding(7).background(.yellow, in: Circle())
+                        .overlay(Circle().stroke(.white, lineWidth: 2)).shadow(radius: 3)
                 }
             }
             // Players currently outside the play area
@@ -168,6 +187,10 @@ struct HUDView: View {
                     VStack(alignment: .trailing, spacing: 3) {
                         if !s.paused, now < t.nextPingAt, t.nextPingAt < t.endsAt {
                             Label("Ping \(Fmt.clock(t.nextPingAt - now))", systemImage: "dot.radiowaves.left.and.right").font(.subheadline.bold())
+                        }
+                        if !s.paused, let z = s.zone, let at = z.nextShrinkAt, let r = z.nextRadiusM, now < at {
+                            Label("Zone → \(Fmt.dist(r, metric: client.metric)) in \(Fmt.clock(at - now))", systemImage: "circle.dashed")
+                                .font(.caption.bold()).foregroundStyle(at - now < 60_000 ? .red : .primary).monospacedDigit()
                         }
                         Text("\(s.hidersLeft) hider\(s.hidersLeft == 1 ? "" : "s") left").font(.subheadline)
                         Text("\(Fmt.speed(client.mySpeed, metric: client.metric)) · \(Fmt.dist(client.myDistanceM, metric: client.metric))")

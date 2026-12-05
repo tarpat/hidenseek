@@ -150,6 +150,10 @@ struct ResultsView: View {
             Map(initialPosition: .automatic) {
                 if let g = results.geofence {
                     MapCircle(center: g.center.coordinate, radius: g.radiusM).foregroundStyle(.orange.opacity(0.06)).stroke(.orange, lineWidth: 2)
+                    if let f = g.finalRadiusM, f < g.radiusM {
+                        MapCircle(center: g.center.coordinate, radius: f).foregroundStyle(.clear)
+                            .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    }
                 }
                 ForEach(visiblePlayers) { p in
                     let c = coords(p)

@@ -484,5 +484,5 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 **Possible future work**
 - Animated replay of a finished game.
 - Letting players choose their own role in the lobby.
-- Polygon play areas, spectators, and power-ups.
+- Polygon play areas and spectators. (Power-ups and a shrinking zone have since been built; see the README.)
 - Push notifications and TestFlight, if a paid Apple account is ever bought.

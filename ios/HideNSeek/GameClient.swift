@@ -346,9 +346,14 @@ final class GameClient {
         let now = Date()
         offsetMs = s.serverTime - now.timeIntervalSince1970 * 1000
         let oldRole = state?.role
+        let oldCharges = state?.powerups?.charges
         let enteringGame = state?.status != "active" && s.status == "active"
         state = s
         if oldRole != nil, oldRole != s.role, s.role == .seeker, oldRole == .hider { /* banner comes from the converted event */ }
+        if let oldCharges, let charges = s.powerups?.charges, charges > oldCharges, s.status == "active" {
+            showBanner(charges - oldCharges == 1 ? "You got a power-up charge! (\(charges) total)" : "You got \(charges - oldCharges) power-up charges! (\(charges) total)")
+            Notifier.haptic(.success)
+        }
         switch s.status {
         case "active":
             if enteringGame { lastTrackCheckpoint = now }
@@ -406,7 +411,32 @@ final class GameClient {
             text = hs > 0 ? "Game on! Hiders have \(Fmt.duration(hs)) to hide." : "Game on!"
             haptic = .success
         case "ping":
-            text = "Ping #\(e.seq ?? 0): everyone's location is on the map"
+            text = e.seekersOnly == true ? "Pulse: hiders' locations are on the map (hiders weren't told)"
+                : "Ping #\(e.number ?? e.seq ?? 0): everyone's location is on the map"
+        case "powerup":
+            guard let power = e.power.flatMap(Power.init(rawValue:)) else { return }
+            let actor = mine ? "You" : who
+            switch power {
+            case .decoy: text = "\(actor) set a decoy for the next ping"
+            case .ghost: text = "\(actor) will be hidden from the next ping"
+            case .radar: text = mine ? "Radar on: seekers are visible for 30 seconds" : "\(who) is using Radar"
+            case .zone_delay:
+                text = "\(actor) delayed the zone shrink by 2 minutes"
+                if let at = e.nextShrinkAt { text! += ". Next shrink in \(Fmt.duration(max(0, at - e.at)))." }
+            case .pulse: text = "\(actor) sent a Pulse"
+            case .sense:
+                let result = e.near == true ? "a hider is within 150 m" : "no hiders within 150 m"
+                text = mine ? "Proximity sense: \(result)" : "\(who)'s sense: \(result)"
+            case .freeze:
+                text = myRole == .hider ? "\(who) used Freeze! Seekers can see you live for 60 seconds." : "\(actor) used Freeze: hiders are visible for 60 seconds"
+            }
+            haptic = (power == .freeze && myRole == .hider) ? .error : .success
+        case "pickup_claimed":
+            if mine { return } // the charge banner covers it
+            text = "\(who) grabbed a power-up"
+        case "pickups_spawned":
+            text = (e.count ?? 1) == 1 ? "A power-up appeared on the map" : "\(e.count ?? 0) power-ups appeared on the map"
+            haptic = .success
         case "oob_start":
             if let id = e.playerId, let lat = e.lat, let lng = e.lng {
                 oob[id] = OOBMarker(playerId: id, lat: lat, lng: lng, at: e.at, willConvert: e.willConvert ?? false)
@@ -426,6 +456,13 @@ final class GameClient {
             default: text = "\(who) is now a seeker"
             }
             if mine { text = "You're now a seeker!"; haptic = .error }
+        case "zone_shrink":
+            if let r = e.radiusM {
+                text = "The zone shrank to \(Fmt.dist(r, metric: metric)). Stay inside!"
+                if let next = e.nextShrinkAt, let nr = e.nextRadiusM {
+                    text! += " Next: \(Fmt.dist(nr, metric: metric)) in \(Fmt.duration(next - e.at))."
+                }
+            }
         case "paused": text = "Game paused"
         case "resumed": text = "Game resumed"
         case "ended":
@@ -437,7 +474,7 @@ final class GameClient {
         showBanner(text)
         Notifier.haptic(haptic)
         Notifier.post(e.type == "settings_changed" ? "Game settings changed" : "Hide n Seek", text)
-        if ["started", "ping", "oob_start", "converted", "ended", "settings_changed"].contains(e.type) {
+        if ["started", "ping", "zone_shrink", "powerup", "oob_start", "converted", "ended", "settings_changed"].contains(e.type) {
             chat.add(LocalMessage(id: "sys-\(e.id)", channel: "all", senderId: "", senderName: "", kind: "system", body: text, mime: nil, mediaFile: nil,
                                   mediaId: nil, size: nil, at: e.at, mine: false, status: "sent"))
         }
@@ -465,6 +502,7 @@ final class GameClient {
     func forceSeeker(_ id: String) { send(["type": "force_seeker", "playerId": id]) }
     func tag(_ id: String) { send(["type": "tag", "hiderId": id]) }
     func selfTag() { send(["type": "self_tag"]) }
+    func usePowerup(_ p: Power) { send(["type": "use_powerup", "power": p.rawValue]) }
     func setGeofence(center: CLLocationCoordinate2D, radius: Double) {
         send(["type": "set_geofence", "lat": center.latitude, "lng": center.longitude, "radius": radius])
     }

@@ -412,3 +412,40 @@ test('restart recovery: phones hand back their encrypted snapshot and the game r
     await appB.close();
   }
 });
+
+test('power-ups: secret power-ups reach only the user\'s team, and pulses only reach seekers', async () => {
+  const app = createApp(fast);
+  const port = await app.listen(0);
+  try {
+    const leader = await Client.connect(port);
+    leader.send({ type: 'create', name: 'Leader' });
+    await until(() => leader.code);
+    const hider = await Client.connect(port);
+    const seeker = await Client.connect(port);
+    hider.send({ type: 'join', code: leader.code, name: 'Hider' });
+    seeker.send({ type: 'join', code: leader.code, name: 'Seeker' });
+    await until(() => hider.id && seeker.id);
+    leader.send({ type: 'set_role', playerId: leader.id, role: 'hider' });
+    leader.send({ type: 'set_role', playerId: hider.id, role: 'hider' });
+    leader.send({ type: 'set_role', playerId: seeker.id, role: 'seeker' });
+    leader.send({ type: 'update_settings', patch: { headStartMs: 0, pingIntervalMs: 3_600_000, powerupsEnabled: true, powerupCharges: 2 } });
+    leader.send({ type: 'start' });
+    await until(() => hider.state?.status === 'active' && seeker.state?.powerups?.charges === 2);
+    for (const c of [leader, hider, seeker]) c.send({ type: 'location', lat: 30, lng: -97, acc: 5, speed: 0 });
+
+    const powerEvents = (c: Client) => c.events.filter((e) => e.type === 'powerup');
+    hider.send({ type: 'use_powerup', power: 'ghost' });
+    await until(() => powerEvents(leader).length === 1, 2000, 'teammate hears about ghost');
+    seeker.send({ type: 'use_powerup', power: 'pulse' });
+    await until(() => powerEvents(seeker).length === 1 && seeker.state.lastPing?.seekersOnly, 2000, 'pulse');
+    await sleep(150);
+    assert.equal(powerEvents(seeker).some((e) => e.power === 'ghost'), false, 'seekers never hear about ghost');
+    assert.equal(powerEvents(hider).some((e) => e.power === 'pulse'), false, 'hiders never hear about pulse');
+    assert.equal(hider.events.some((e) => e.type === 'ping' && e.seekersOnly), false);
+    assert.equal(seeker.state.lastPing.positions.some((p: any) => p.id === hider.id), false, 'ghosted hider left out');
+    assert.equal(hider.state.powerups.charges, 1);
+    await hider.expectError(() => hider.send({ type: 'use_powerup', power: 'pulse' }), /only seekers/);
+  } finally {
+    await app.close();
+  }
+});
