@@ -407,10 +407,8 @@ struct GifPickerView: View {
                             client.sendGif(url: g.url, channel: channel)
                             dismiss()
                         } label: {
-                            AsyncImage(url: URL(string: g.preview ?? g.url)) { img in
-                                img.resizable().scaledToFill()
-                            } placeholder: {
-                                Color(.secondarySystemBackground)
+                            Color(.secondarySystemBackground).overlay {
+                                if let u = URL(string: g.preview ?? g.url) { GIFView(url: u, fill: true, maxPixel: 300) }
                             }
                             .frame(height: 110).clipShape(RoundedRectangle(cornerRadius: 8))
                         }

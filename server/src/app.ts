@@ -557,10 +557,11 @@ export function createApp(opts: AppOptions = {}) {
         const body: any = await r.json();
         const out = (body.data ?? []).map((g: any) => ({
           id: g.id,
-          url: g.images?.fixed_height?.url,
-          preview: g.images?.fixed_height_small_still?.url ?? g.images?.fixed_height?.url,
-          w: Number(g.images?.fixed_height?.width) || 200,
-          h: Number(g.images?.fixed_height?.height) || 200,
+          // Small renditions: downsampled fixed-width (~200px, fewer frames) for chat, smaller still for the picker.
+          url: (g.images?.fixed_width_downsampled ?? g.images?.fixed_width ?? g.images?.fixed_height)?.url,
+          preview: (g.images?.fixed_width_small ?? g.images?.fixed_width_downsampled ?? g.images?.fixed_width)?.url,
+          w: Number((g.images?.fixed_width_downsampled ?? g.images?.fixed_width)?.width) || 200,
+          h: Number((g.images?.fixed_width_downsampled ?? g.images?.fixed_width)?.height) || 200,
         }));
         return json(res, 200, { gifs: out.filter((g: any) => g.url) });
       }
