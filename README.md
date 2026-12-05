@@ -73,7 +73,7 @@ The timings above are defaults. Head start, hunt length, ping interval, grace pe
 In **Play area**, the leader picks a shape:
 
 - **Circle:** tap the map to place the center and drag the slider to set the radius (50 m to 3 km). Changes apply as you make them.
-- **Rectangle:** tap one corner, then the opposite corner. The rectangle is aligned north-up. Tap **Save area** to apply it.
+- **Rectangle:** tap one corner, then the opposite corner. After that, drag a corner dot to resize it (the opposite corner stays put), or drag the handle in the middle to move the whole rectangle. **Clear** starts over. The rectangle is aligned north-up. Tap **Save area** to apply it.
 - **Draw:** trace the boundary with one finger. The outline closes itself, and drawing again replaces it. Use two fingers to move the map and pinch to zoom, so you can frame the area before you draw. The app smooths the stroke into at most 50 corners. If the outline crosses itself or is too short, it says so and you draw again. Tap **Save area** to apply it. The server also rejects a boundary whose edges cross, or one that's too small or too large.
 
 Out-of-bounds checks use the real shape, with the same GPS-noise tolerance as circles: a player is only out when they're clearly outside for two readings in a row.

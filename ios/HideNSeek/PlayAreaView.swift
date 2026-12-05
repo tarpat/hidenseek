@@ -1,7 +1,8 @@
 import MapKit
 import SwiftUI
 
-/// Leader's play-area editor: a circle, a rectangle (two opposite corners) or a boundary drawn
+/// Leader's play-area editor: a circle, a rectangle (tap two opposite corners, then drag a corner
+/// to resize or the middle handle to move it) or a boundary drawn
 /// with a finger. Circles save as you edit; rectangles and drawn shapes save with the Save
 /// button, so other players aren't spammed with a change for every tap or stroke.
 struct GeofenceEditorView: View {
@@ -13,6 +14,7 @@ struct GeofenceEditorView: View {
     @State private var corners: [CLLocationCoordinate2D]  // rectangle: up to 2 opposite corners
     @State private var points: [CLLocationCoordinate2D]  // drawn boundary
     @State private var drawIssue: DrawIssue?
+    @State private var rectDrag: RectDrag?  // the rectangle as it was when the current drag began
     @State private var region: MKCoordinateRegion?  // last visible region, shared between the two maps
     @State private var drawRequest: RegionRequest?
     @State private var dirty = false
@@ -54,7 +56,7 @@ struct GeofenceEditorView: View {
                 }
             } else {
                 MapReader { proxy in
-                    Map(position: $camera) { mapContent }
+                    Map(position: $camera) { mapContent(proxy) }
                         .mapControls { MapCompass() }
                         .onTapGesture { point in
                             if let c = proxy.convert(point, from: .local) { tapped(c) }
@@ -95,7 +97,7 @@ struct GeofenceEditorView: View {
     // MARK: Map
 
     @MapContentBuilder
-    private var mapContent: some MapContent {
+    private func mapContent(_ proxy: MapProxy) -> some MapContent {
         switch shape {
         case .circle:
             if let c = center {
@@ -106,17 +108,79 @@ struct GeofenceEditorView: View {
             if let rect = rectangle {
                 MapPolygon(coordinates: rect).foregroundStyle(.orange.opacity(0.15)).stroke(.orange, lineWidth: 3)
             }
-            ForEach(Array(corners.enumerated()), id: \.offset) { _, c in
-                Annotation("", coordinate: c) { handle() }
+            ForEach(Array(corners.enumerated()), id: \.offset) { i, c in
+                Annotation("", coordinate: c, anchor: .center) {
+                    handle().gesture(rectDragGesture(.corner(i), proxy))
+                }
+            }
+            if let rect = rectangle {
+                Annotation("", coordinate: midpoint(rect[0], rect[2]), anchor: .center) {
+                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                        .font(.callout.bold()).foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(.orange, in: Circle())
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                        .shadow(radius: 2)
+                        .gesture(rectDragGesture(.whole, proxy))
+                }
             }
         case .polygon:
             EmptyMapContent()  // drawn on DrawMapView instead
         }
     }
 
+    /// A corner dot with a bigger invisible touch area, so it's easy to grab with a finger.
     private func handle() -> some View {
-        Circle().fill(.orange).frame(width: 14, height: 14)
-            .overlay(Circle().stroke(.white, lineWidth: 2))
+        Circle().fill(.orange).frame(width: 22, height: 22)
+            .overlay(Circle().stroke(.white, lineWidth: 3))
+            .shadow(radius: 2)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+    }
+
+    private enum RectPart {
+        case corner(Int)
+        case whole
+    }
+
+    private struct RectDrag {
+        let corners: [CLLocationCoordinate2D]
+        let finger: CLLocationCoordinate2D
+    }
+
+    /// Dragging a corner resizes the rectangle (the opposite corner stays put); dragging the
+    /// middle handle moves the whole rectangle. Both follow the finger's movement on the map.
+    private func rectDragGesture(_ part: RectPart, _ proxy: MapProxy) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { v in
+                if rectDrag == nil, let start = proxy.convert(v.startLocation, from: .global) {
+                    rectDrag = RectDrag(corners: corners, finger: start)
+                }
+                guard let start = rectDrag, let now = proxy.convert(v.location, from: .global) else { return }
+                let dLat = now.latitude - start.finger.latitude
+                let dLng = now.longitude - start.finger.longitude
+                func shifted(_ c: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+                    CLLocationCoordinate2D(latitude: c.latitude + dLat, longitude: c.longitude + dLng)
+                }
+                switch part {
+                case .corner(let i) where i < start.corners.count:
+                    var moved = start.corners
+                    moved[i] = shifted(moved[i])
+                    corners = moved
+                case .whole:
+                    corners = start.corners.map(shifted)
+                default:
+                    break
+                }
+            }
+            .onEnded { _ in
+                rectDrag = nil
+                dirty = true
+            }
+    }
+
+    private func midpoint(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
     }
 
     // MARK: Controls
@@ -175,7 +239,7 @@ struct GeofenceEditorView: View {
             switch corners.count {
             case 0: return "Tap one corner of the rectangle"
             case 1: return "Now tap the opposite corner"
-            default: return "Tap again to start over"
+            default: return "Drag a corner to resize, or the middle to move it. Clear to start over."
             }
         case .polygon:
             if let drawIssue { return drawIssue.rawValue }
@@ -194,7 +258,8 @@ struct GeofenceEditorView: View {
             center = c
             commitCircle()
         case .rectangle:
-            corners = corners.count >= 2 ? [c] : corners + [c]
+            guard corners.count < 2 else { return }  // once placed, adjust by dragging
+            corners.append(c)
             dirty = true
         case .polygon:
             break  // drawn with a finger on DrawMapView
