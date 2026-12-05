@@ -2,9 +2,9 @@ import MapKit
 import SwiftUI
 
 /// Leader's play-area editor: a circle, a rectangle (tap two opposite corners, then drag a corner
-/// to resize or the middle handle to move it) or a boundary drawn
-/// with a finger. Circles save as you edit; rectangles and drawn shapes save with the Save
-/// button, so other players aren't spammed with a change for every tap or stroke.
+/// to resize or the middle handle to move it) or a drawn boundary (tap to place each corner).
+/// Circles save as you edit; rectangles and drawn shapes save with the Save button, so other
+/// players aren't spammed with a change for every tap.
 struct GeofenceEditorView: View {
     @Environment(GameClient.self) private var client
     @Environment(\.dismiss) private var dismiss
@@ -13,14 +13,13 @@ struct GeofenceEditorView: View {
     @State private var radius: Double
     @State private var corners: [CLLocationCoordinate2D]  // rectangle: up to 2 opposite corners
     @State private var points: [CLLocationCoordinate2D]  // drawn boundary
-    @State private var drawIssue: DrawIssue?
     @State private var rectDrag: RectDrag?  // the rectangle as it was when the current drag began
-    @State private var region: MKCoordinateRegion?  // last visible region, shared between the two maps
-    @State private var drawRequest: RegionRequest?
     @State private var dirty = false
     @State private var camera: MapCameraPosition
     @State private var locating = false
     @State private var locationError = false
+
+    static let maxPoints = 50
 
     init(settings s: GameSettings) {
         _shape = State(initialValue: s.areaShape)
@@ -29,40 +28,23 @@ struct GeofenceEditorView: View {
         let poly = (s.polygon ?? []).map(\.coordinate)
         _corners = State(initialValue: s.areaShape == .rectangle && poly.count == 4 ? [poly[0], poly[2]] : [])
         _points = State(initialValue: s.areaShape == .polygon ? poly : [])
-        var start: MKCoordinateRegion?
         if s.areaShape != .circle, !poly.isEmpty {
-            start = Self.region(fitting: poly)
+            _camera = State(initialValue: .region(Self.region(fitting: poly)))
         } else if let c = s.center {
-            start = MKCoordinateRegion(center: c.coordinate, latitudinalMeters: s.radiusM * 3, longitudinalMeters: s.radiusM * 3)
+            _camera = State(initialValue: .region(MKCoordinateRegion(center: c.coordinate, latitudinalMeters: s.radiusM * 3, longitudinalMeters: s.radiusM * 3)))
+        } else {
+            _camera = State(initialValue: .automatic)
         }
-        _region = State(initialValue: start)
-        _camera = State(initialValue: start.map { .region($0) } ?? .automatic)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if shape == .polygon {
-                DrawMapView(outline: points, initialRegion: region, request: drawRequest) {
-                    region = $0
-                } onDrawn: { result in
-                    switch result {
-                    case .success(let pts):
-                        points = pts
-                        drawIssue = nil
-                        dirty = true
-                    case .failure(let issue):
-                        drawIssue = issue
+            MapReader { proxy in
+                Map(position: $camera) { mapContent(proxy) }
+                    .mapControls { MapCompass() }
+                    .onTapGesture { point in
+                        if let c = proxy.convert(point, from: .local) { tapped(c) }
                     }
-                }
-            } else {
-                MapReader { proxy in
-                    Map(position: $camera) { mapContent(proxy) }
-                        .mapControls { MapCompass() }
-                        .onTapGesture { point in
-                            if let c = proxy.convert(point, from: .local) { tapped(c) }
-                        }
-                        .onMapCameraChange(frequency: .onEnd) { region = $0.region }
-                }
             }
             controls
                 .padding()
@@ -79,9 +61,7 @@ struct GeofenceEditorView: View {
                 locationError = true
                 return
             }
-            let here = MKCoordinateRegion(center: coordinate, latitudinalMeters: radius * 3, longitudinalMeters: radius * 3)
-            camera = .region(here)
-            drawRequest = RegionRequest(region: here)
+            camera = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: radius * 3, longitudinalMeters: radius * 3))
             if shape == .circle {
                 center = coordinate
                 commitCircle()
@@ -125,7 +105,14 @@ struct GeofenceEditorView: View {
                 }
             }
         case .polygon:
-            EmptyMapContent()  // drawn on DrawMapView instead
+            if points.count >= 3 {
+                MapPolygon(coordinates: points).foregroundStyle(.orange.opacity(0.15)).stroke(crosses ? .red : .orange, lineWidth: 3)
+            } else if points.count == 2 {
+                MapPolyline(coordinates: points).stroke(.orange, lineWidth: 3)
+            }
+            ForEach(Array(points.enumerated()), id: \.offset) { i, c in
+                Annotation("", coordinate: c, anchor: .center) { numbered(i + 1) }
+            }
         }
     }
 
@@ -136,6 +123,14 @@ struct GeofenceEditorView: View {
             .shadow(radius: 2)
             .frame(width: 44, height: 44)
             .contentShape(Circle())
+    }
+
+    /// A numbered corner of a drawn boundary, so the tapping order is clear.
+    private func numbered(_ n: Int) -> some View {
+        Text("\(n)").font(.caption2.bold()).foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(.orange, in: Circle())
+            .overlay(Circle().stroke(.white, lineWidth: 2))
     }
 
     private enum RectPart {
@@ -191,22 +186,24 @@ struct GeofenceEditorView: View {
                 ForEach(AreaShape.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            .onChange(of: shape) { _, new in
-                dirty = true
-                drawIssue = nil
-                if new != .polygon, let region { camera = .region(region) }  // keep the view when switching maps
-            }
+            .onChange(of: shape) { dirty = true }
 
             Text(instructions).font(.subheadline.bold()).multilineTextAlignment(.center)
-                .foregroundStyle(shape == .polygon && drawIssue != nil ? .orange : .primary)
+                .foregroundStyle(shape == .polygon && crosses ? .red : .primary)
 
             if shape == .circle {
                 Slider(value: $radius, in: 50...3000, step: 10) { editing in if !editing { commitCircle() } }
             } else {
                 HStack {
+                    if shape == .polygon {
+                        Button("Undo", systemImage: "arrow.uturn.backward") {
+                            points.removeLast()
+                            dirty = true
+                        }
+                        .disabled(points.isEmpty)
+                    }
                     Button("Clear", systemImage: "trash", role: .destructive) {
                         if shape == .rectangle { corners = [] } else { points = [] }
-                        drawIssue = nil
                         dirty = true
                     }
                     .disabled(shape == .rectangle ? corners.isEmpty : points.isEmpty)
@@ -242,10 +239,9 @@ struct GeofenceEditorView: View {
             default: return "Drag a corner to resize, or the middle to move it. Clear to start over."
             }
         case .polygon:
-            if let drawIssue { return drawIssue.rawValue }
-            return points.count < 3
-                ? "Draw around the area with one finger. Use two fingers to move and zoom the map."
-                : "Happy with it? Tap Save area, or draw again to replace it."
+            if crosses { return "Two edges cross. Undo and place the corners in order around the area." }
+            if points.count >= Self.maxPoints { return "That's the most corners a boundary can have" }
+            return points.count < 3 ? "Tap the map to place at least 3 corners, in order" : "\(points.count) corners. Keep tapping to add more."
         }
     }
 
@@ -262,7 +258,9 @@ struct GeofenceEditorView: View {
             corners.append(c)
             dirty = true
         case .polygon:
-            break  // drawn with a finger on DrawMapView
+            guard points.count < Self.maxPoints else { return }
+            points.append(c)
+            dirty = true
         }
     }
 
@@ -278,8 +276,28 @@ struct GeofenceEditorView: View {
         switch shape {
         case .circle: return nil
         case .rectangle: return rectangle
-        case .polygon: return points.count >= 3 ? points : nil
+        case .polygon: return points.count >= 3 && !crosses ? points : nil
         }
+    }
+
+    /// True if two non-adjacent edges of the closed boundary cross. The server rejects those too.
+    /// Treats latitude/longitude as flat, which is fine at play-area sizes.
+    private var crosses: Bool {
+        let n = points.count
+        guard n >= 4 else { return false }
+        func cross(_ o: CLLocationCoordinate2D, _ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+            (a.longitude - o.longitude) * (b.latitude - o.latitude) - (a.latitude - o.latitude) * (b.longitude - o.longitude)
+        }
+        for i in 0..<n {
+            let a = points[i]
+            let b = points[(i + 1) % n]
+            for j in (i + 1)..<n where (j + 1) % n != i && (i + 1) % n != j {
+                let c = points[j]
+                let d = points[(j + 1) % n]
+                if cross(c, d, a) * cross(c, d, b) < 0 && cross(a, b, c) * cross(a, b, d) < 0 { return true }
+            }
+        }
+        return false
     }
 
     private func commitCircle() {

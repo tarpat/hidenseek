@@ -34,7 +34,7 @@ A tagged hider becomes a seeker. There is no elimination, so nobody sits out.
 ### 1.2 Flow of a game
 
 1. A player creates a game and gets a **6-character code** (alphabet without `0 O 1 I L`) and an invite link `hidenseek://join/CODE`. Others join with it. No sign-in.
-2. In the **lobby** the leader assigns roles (manually or randomly), sets the play area (circle, rectangle or finger-drawn shape), and tunes the rules, including the optional shrinking zone and power-ups. A game can't start until everyone has a role and there's at least one hider and one seeker.
+2. In the **lobby** the leader assigns roles (manually or randomly), sets the play area (circle, rectangle or a drawn shape), and tunes the rules, including the optional shrinking zone and power-ups. A game can't start until everyone has a role and there's at least one hider and one seeker.
 3. **Head start** (5 minutes by default): hiders hide, seekers wait. Tagging is disabled.
 4. The **hunt** (30 minutes by default) starts when the head start ends. The total game is head start plus hunt, 35 minutes with defaults.
 5. **Pings:** the first fires when the head start ends, then one every 5 minutes. At every ping, **everyone receives everyone's position** as of that moment. With defaults that is at 5, 10, 15, 20, 25 and 30 minutes, and the game ends at 35. If the head start is 0, the first ping fires after one interval.
@@ -65,7 +65,7 @@ The leader chooses one of three shapes, and can change it during the game:
 |---|---|---|
 | **Circle** | Tap the center, drag a slider for the radius | Center and radius (10 m to 50 km on the server; the slider offers 50 m to 3 km) |
 | **Rectangle** | Tap two opposite corners, then drag a corner to resize or the middle handle to move it. North-up | 4 corners |
-| **Drawn** | Trace the outline with one finger. Two fingers move the map and pinch zooms. The stroke is simplified (Ramer–Douglas–Peucker) to at most 50 corners and closes itself | Up to 50 corners |
+| **Drawn** | Tap each corner in order. The outline closes itself. Undo and Clear. Crossing edges are flagged in red and can't be saved | Up to 50 corners |
 
 For rectangles and drawn shapes the server checks the outline (3–50 points, edges don't cross, equivalent radius 10 m to 50 km), then stores its **area centroid** as `center` and the **radius of a circle with the same area** as `radiusM`, so code that needs a center or size works for every shape. Circles apply as the leader edits. Rectangles and drawn shapes apply when the leader taps **Save area**, so players don't get an alert for every tap or stroke.
 
@@ -165,7 +165,7 @@ Optional and off by default. The leader turns them on and chooses which are allo
 | Identity | No sign-in. Name, color, photo stored on the phone only. Per-game secret token allows rejoining as the same player | Built |
 | Joining | Codes, share links, rejoin after crash or signal loss, soft cap of 50 players | Built |
 | Roles | Manual, random, referee, leader hand-over | Built |
-| Play area | Circle, rectangle (drag to adjust) or finger-drawn shape, live edit, noise-tolerant out-of-bounds flow | Built |
+| Play area | Circle, rectangle (drag to adjust) or drawn shape (tap the corners), live edit, noise-tolerant out-of-bounds flow | Built |
 | Shrinking zone | Optional, adjustable schedule, works for every shape | Built |
 | Power-ups | 7 power-ups, leader picks which, 3 charge modes, server-enforced | Built |
 | Rules page | How-to-play guide on the Home screen | Built |
@@ -365,7 +365,7 @@ If every phone is closed during the restart, nothing can restore the game. For a
 | `LocationService.swift` | CoreLocation with background updates |
 | `Models.swift` | Codable types matching the server's JSON, plus formatting |
 | `HomeView`, `LobbyView`, `GameView`, `ChatView`, `ResultsView` | Screens |
-| `PlayAreaView`, `DrawMapView` | Play-area editor; `DrawMapView` wraps `MKMapView` so one finger draws while two fingers move the map (SwiftUI's `Map` can't tell them apart) |
+| `PlayAreaView` | Play-area editor: circle, rectangle (draggable corners and move handle), or drawn boundary (tap each corner) |
 | `PowerupsView` | Power-ups settings page, the in-game power-up sheet, and status labels |
 | `RulesView` | How-to-play guide |
 | `Media.swift` | Lossless photo and video preparation, uploads and downloads, Photos saving, camera, GIF display, notifications |
@@ -492,7 +492,7 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - The app's Swift models decode real server messages from a played game.
 - The app ran on a real iPhone against a local server, and the Render deployment answered its health check. A full multi-phone game on Render has not been played yet.
 
-**Not covered by automation:** the SwiftUI screens themselves (including finger drawing, dragging the rectangle, and the chat layout), background location with the screen locked, the camera, Photos saving, GIF search, Render's free-tier behavior over time, and the sideloading flow on friends' phones. Check these on real devices.
+**Not covered by automation:** the SwiftUI screens themselves (including tapping out a boundary, dragging the rectangle, and the chat layout), background location with the screen locked, the camera, Photos saving, GIF search, Render's free-tier behavior over time, and the sideloading flow on friends' phones. Check these on real devices.
 
 ---
 
@@ -526,7 +526,7 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 | Zone shrink computed from time and settings | Pause, restore and mid-game edits stay consistent with no extra state | Storing the current radius and mutating it each step |
 | Drawn shapes shrink toward their area centroid | Keeps the outline the leader drew | Insetting the edges (changes the shape, can collapse thin parts) |
 | Drawn areas are stored with a centroid and equivalent radius | Size-based settings (shrink %, minimum) and code that needs a center work for every shape | Separate settings per shape |
-| Finger drawing uses `MKMapView`, not SwiftUI `Map` | Needs one finger to draw and two to move the map; SwiftUI's `Map` can't separate them | Tapping each corner (the first version) |
+| Drawn boundaries are made by tapping corners | Precise, and the map still pans and zooms normally. The group preferred it after trying both | Tracing the outline with a finger (built, then removed) |
 | Every power-up use is announced to everyone | The group wanted everyone to know when one is used | Secret power-ups announced only to the user's team (the first version) |
 | Power-up effects applied on the server | A modified app can't fake a use or read a Ghosted/Decoyed position | Client-side effects |
 | One charge pool per player and a 1-minute cooldown | Simple to explain; stops spamming | Separate charges per power-up |
@@ -542,7 +542,7 @@ The Xcode project is generated from `ios/project.yml` by XcodeGen and is not com
 - The route upload protocol changed from numbered batches to index-based batches.
 - In-app video recording uses iOS's high-quality setting instead of an explicit 1080p, which the simple camera API doesn't offer.
 - Power-ups started as partly secret (Ghost, Decoy, Radar, Pulse and Sense told only the user's team). They are now announced to everyone.
-- The drawn play area started as tap-each-corner. It is now drawn with a finger.
+- The drawn play area was briefly traced with a finger (two fingers to move the map). The group preferred tapping corners, so that came back, with a check for crossing edges.
 - The rectangle started as tap-two-corners only. Its corners and position can now be dragged.
 
 ---
