@@ -32,6 +32,12 @@ struct GameView: View {
                 OOBWarning()
                 PowerupStatus()
                 Spacer()
+                if let p = client.state?.powerups, client.myRole == .hider || client.myRole == .seeker {
+                    HStack {
+                        Spacer()
+                        powerupButton(charges: p.charges)
+                    }
+                }
                 bottomBar
             }
             .padding(.horizontal, 10)
@@ -58,9 +64,6 @@ struct GameView: View {
         HStack(spacing: 10) {
             barButton("bubble.left.and.bubble.right.fill", badge: client.unread.values.reduce(0, +)) { showChat = true }
             barButton("person.3.fill") { showRoster = true }
-            if let p = client.state?.powerups, client.myRole == .hider || client.myRole == .seeker {
-                barButton("bolt.fill", badge: p.charges) { showPowerups = true }
-            }
             if client.myRole == .seeker {
                 Button {
                     showTag = true
@@ -87,6 +90,21 @@ struct GameView: View {
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .padding(.bottom, 4)
+    }
+
+    /// Floats over the map above the bottom bar, so the bar stays short enough for the Tag button.
+    private func powerupButton(charges: Int) -> some View {
+        Button {
+            showPowerups = true
+        } label: {
+            Image(systemName: "bolt.fill").font(.title2.bold()).foregroundStyle(.black).frame(width: 54, height: 54)
+                .background(.yellow, in: Circle())
+                .overlay(Circle().stroke(.white, lineWidth: 2)).shadow(radius: 4)
+                .overlay(alignment: .topTrailing) {
+                    if charges > 0 { Text("\(charges)").font(.caption.bold()).padding(6).background(.red, in: Circle()).foregroundStyle(.white).offset(x: 4, y: -4) }
+                }
+        }
+        .accessibilityLabel("Power-ups, \(charges) charge\(charges == 1 ? "" : "s")")
     }
 
     private func barButton(_ icon: String, badge: Int = 0, action: @escaping () -> Void) -> some View {
