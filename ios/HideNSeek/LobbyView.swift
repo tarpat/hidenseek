@@ -27,7 +27,11 @@ struct LobbyView: View {
                         }
                         Spacer()
                         ShareLink(item: "Join my Hide n Seek game! Code: \(client.gameCode ?? "")  hidenseek://join/\(client.gameCode ?? "")") {
-                            Label("Share", systemImage: "square.and.arrow.up")
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.title2)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .accessibilityLabel("Share join code")
                         }
                     }
                     HStack {
