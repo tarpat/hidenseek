@@ -89,21 +89,23 @@ struct PowerupSheet: View {
 
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                List {
-                    if let p = client.state?.powerups, let s = client.state?.settings {
-                        Section {
-                            LabeledContent("Charges", value: "\(p.charges)")
-                        } footer: {
-                            Text(s.powerMode.detail)
-                        }
-                        Section("\(client.myRole.label) power-ups") {
-                            let powers = Power.allCases.filter { $0.role == client.myRole && s.enabledPowers.contains($0) }
-                            ForEach(powers) { power in
+            List {
+                if let p = client.state?.powerups, let s = client.state?.settings {
+                    Section {
+                        LabeledContent("Charges", value: "\(p.charges)")
+                    } footer: {
+                        Text(s.powerMode.detail)
+                    }
+                    Section("\(client.myRole.label) power-ups") {
+                        let powers = Power.allCases.filter { $0.role == client.myRole && s.enabledPowers.contains($0) }
+                        ForEach(powers) { power in
+                            // Each row has its own clock: a TimelineView around the whole List doesn't reliably
+                            // refresh List rows, so "Ready in" stayed frozen until the sheet was reopened.
+                            TimelineView(.periodic(from: .now, by: 1)) { _ in
                                 row(power, state: p)
                             }
-                            if powers.isEmpty { Text("The leader hasn't allowed any power-ups for your team.").foregroundStyle(.secondary) }
                         }
+                        if powers.isEmpty { Text("The leader hasn't allowed any power-ups for your team.").foregroundStyle(.secondary) }
                     }
                 }
             }
