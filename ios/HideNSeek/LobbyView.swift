@@ -1,5 +1,5 @@
-import SwiftUI
 import MapKit
+import SwiftUI
 
 struct LobbyView: View {
     @Environment(GameClient.self) private var client
@@ -27,7 +27,11 @@ struct LobbyView: View {
                         }
                         Spacer()
                         ShareLink(item: "Join my Hide n Seek game! Code: \(client.gameCode ?? "")  hidenseek://join/\(client.gameCode ?? "")") {
-                            Label("Share", systemImage: "square.and.arrow.up")
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.title2)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                .accessibilityLabel("Share join code")
                         }
                     }
                     HStack {
@@ -53,15 +57,18 @@ struct LobbyView: View {
                             LabeledContent("Rules", value: "\(Fmt.duration(s.headStartMs)) head start · \(Fmt.duration(s.durationMs)) hunt")
                         }
                         NavigationLink {
-                            GeofenceEditorView(initialCenter: s.center, initialRadius: s.radiusM)
+                            GeofenceEditorView(settings: s).equatable()
                         } label: {
-                            LabeledContent("Play area", value: s.center == nil ? "Not set" : "\(Int(s.radiusM)) m radius")
+                            LabeledContent("Play area", value: s.areaSummary)
                         }
                     }
                     Section {
                         Button("Start game") { client.startGame() }.disabled(problem != nil).bold()
-                        if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
-                        else if s.center == nil { Text("No play area is set, so players won't be kept inside a boundary.").font(.footnote).foregroundStyle(.orange) }
+                        if let problem {
+                            Text(problem).font(.footnote).foregroundStyle(.secondary)
+                        } else if !s.hasArea {
+                            Text("No play area is set, so players won't be kept inside a boundary.").font(.footnote).foregroundStyle(.orange)
+                        }
                     }
                 } else {
                     Section { Text("Keep the app open until the leader starts the game.").foregroundStyle(.secondary) }
@@ -69,14 +76,20 @@ struct LobbyView: View {
             }
             .navigationTitle("Lobby")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Leave", role: .destructive) { confirmLeave = true } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showChat = true } label: { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
-                        .badge(client.unread.values.reduce(0, +))
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Leave", role: .destructive) { confirmLeave = true }
+                        .confirmationDialog("Leave this game?", isPresented: $confirmLeave) {
+                            Button("Leave game", role: .destructive) { client.leave() }
+                        }
                 }
-            }
-            .confirmationDialog("Leave this game?", isPresented: $confirmLeave) {
-                Button("Leave game", role: .destructive) { client.leave() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showChat = true
+                    } label: {
+                        Label("Chat", systemImage: "bubble.left.and.bubble.right")
+                    }
+                    .badge(client.unread.values.reduce(0, +))
+                }
             }
             .sheet(isPresented: $showChat) { ChatView() }
         }
@@ -131,6 +144,32 @@ struct GameSettingsView: View {
         }
     }
 
+    private var powerupSummary: String {
+        guard s.powerupsOn else { return "Off" }
+        let n = s.enabledPowers.count
+        return "\(n) of \(Power.allCases.count) · \(s.powerMode.title)"
+    }
+
+    /// e.g. "500 m → 375 m → 281 m … over 4 shrinks", based on the current hunt length.
+    private var shrinkSummary: String {
+        let available = s.durationMs - s.zoneShrinkStart
+        guard available > 0 else { return "The first shrink is after the hunt ends, so the zone won't shrink." }
+        let count = Int(((available - 1) / s.zoneShrinkInterval).rounded(.down)) + 1
+        var radii = [s.radiusM]
+        while radii.count <= count {
+            let next = max(min(s.zoneMinRadius, s.radiusM), (s.radiusM * pow(1 - s.zoneShrinkPct / 100, Double(radii.count))).rounded())
+            if next >= radii.last! { break }
+            radii.append(next)
+        }
+        let path = radii.map { "\(Int($0)) m" }.joined(separator: " → ")
+        if s.areaShape != .circle {
+            let pct = radii.map { "\(Int(($0 / s.radiusM * 100).rounded()))%" }.joined(separator: " → ")
+            return "First shrink \(Fmt.duration(s.zoneShrinkStart)) into the hunt, then every \(Fmt.duration(s.zoneShrinkInterval)). "
+                + "Your shape shrinks toward its middle, keeping its outline: \(pct) of its original size. The next zone shows as a dashed red outline."
+        }
+        return "First shrink \(Fmt.duration(s.zoneShrinkStart)) into the hunt, then every \(Fmt.duration(s.zoneShrinkInterval)). \(path). The next zone shows as a dashed red circle."
+    }
+
     var body: some View {
         Form {
             Section("Timing") {
@@ -142,14 +181,43 @@ struct GameSettingsView: View {
                 durationRow(.grace)
                 Toggle("Warn seekers who leave the area", isOn: $s.warnSeekers)
                 durationRow(.offlineHider)
-            } header: { Text("Rules") } footer: {
+            } header: {
+                Text("Rules")
+            } footer: {
                 Text("Hiders who stay outside the play area past the grace period, or who stop sharing their location, become seekers.")
+            }
+            Section {
+                Toggle("Shrinking zone", isOn: $s.zoneShrinks)
+                if s.zoneShrinks {
+                    durationRow(.shrinkStart)
+                    durationRow(.shrinkInterval)
+                    Stepper("Each shrink: -\(Int(s.zoneShrinkPct))% radius", value: $s.zoneShrinkPct, in: 5...75, step: 5)
+                    Stepper("Smallest zone: \(Int(s.zoneMinRadius)) m", value: $s.zoneMinRadius, in: 10...1000, step: 10)
+                }
+            } header: {
+                Text("Shrinking zone")
+            } footer: {
+                if s.zoneShrinks {
+                    Text(shrinkSummary)
+                } else {
+                    Text("The play area gets smaller during the hunt, pushing hiders toward the middle.")
+                }
+            }
+            Section {
+                NavigationLink {
+                    PowerupSettingsView(s: $s)
+                } label: {
+                    LabeledContent("Power-ups", value: powerupSummary)
+                }
             }
             Section("Players") {
                 Toggle("Hiders can mark themselves tagged", isOn: $s.hiderSelfTag)
                 Toggle("Allow joining after the game starts", isOn: $s.allowLateJoin)
                 if s.allowLateJoin {
-                    Picker("Late joiners become", selection: $s.lateJoinRole) { Text("Seekers").tag("seeker"); Text("Hiders").tag("hider") }
+                    Picker("Late joiners become", selection: $s.lateJoinRole) {
+                        Text("Seekers").tag("seeker")
+                        Text("Hiders").tag("hider")
+                    }
                 }
                 Toggle("Seekers see each other live", isOn: $s.seekersSeeEachOther)
                 Toggle("Hiders see seekers live", isOn: $s.showSeekersToHiders)
@@ -178,10 +246,12 @@ private enum GameDurationSetting: String, Identifiable {
     case ping = "Ping interval"
     case grace = "Out-of-bounds grace"
     case offlineHider = "Offline hider conversion"
+    case shrinkStart = "First shrink after"
+    case shrinkInterval = "Shrink every"
 
     var id: Self { self }
-    var allowsZero: Bool { self != .hunt && self != .ping }
-    var maximumHours: Int { self == .hunt ? 6 : 1 }
+    var allowsZero: Bool { self != .hunt && self != .ping && self != .shrinkInterval }
+    var maximumHours: Int { self == .hunt || self == .shrinkStart ? 6 : 1 }
 
     var keyPath: WritableKeyPath<GameSettings, Double> {
         switch self {
@@ -190,6 +260,8 @@ private enum GameDurationSetting: String, Identifiable {
         case .ping: return \.pingIntervalMs
         case .grace: return \.graceMs
         case .offlineHider: return \.darkHiderMs
+        case .shrinkStart: return \.zoneShrinkStart
+        case .shrinkInterval: return \.zoneShrinkInterval
         }
     }
 }
@@ -259,76 +331,5 @@ private struct GameDurationPicker: View {
         .frame(minWidth: 0, maxWidth: .infinity)
         .clipped()
         .contentShape(Rectangle())
-    }
-}
-
-struct GeofenceEditorView: View {
-    @Environment(GameClient.self) private var client
-    @Environment(\.dismiss) private var dismiss
-    @State private var center: CLLocationCoordinate2D?
-    @State private var radius: Double
-    @State private var camera: MapCameraPosition
-    @State private var locating = false
-    @State private var locationError = false
-
-    init(initialCenter: LatLng?, initialRadius: Double) {
-        _center = State(initialValue: initialCenter?.coordinate)
-        _radius = State(initialValue: initialRadius)
-        if let c = initialCenter {
-            _camera = State(initialValue: .region(MKCoordinateRegion(center: c.coordinate, latitudinalMeters: initialRadius * 3, longitudinalMeters: initialRadius * 3)))
-        } else {
-            _camera = State(initialValue: .automatic)
-        }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            MapReader { proxy in
-                Map(position: $camera) {
-                    if let c = center {
-                        MapCircle(center: c, radius: radius).foregroundStyle(.orange.opacity(0.15)).stroke(.orange, lineWidth: 3)
-                        Marker("Center", coordinate: c).tint(.orange)
-                    }
-                }
-                .mapControls { MapCompass() }
-                .onTapGesture { point in
-                    if let c = proxy.convert(point, from: .local) { locating = false; center = c; commit() }
-                }
-            }
-            VStack(spacing: 10) {
-                Text(center == nil ? "Tap the map to place the center of the play area" : "Radius: \(Int(radius)) m").font(.subheadline.bold())
-                Slider(value: $radius, in: 50...3000, step: 10) { editing in if !editing { commit() } }
-                HStack {
-                    Button(locating ? "Finding your location…" : "Use my location") { locating = true }
-                        .buttonStyle(.bordered)
-                        .disabled(locating)
-                    Spacer()
-                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
-                }
-            }
-            .padding()
-            .background(.regularMaterial)
-        }
-        .navigationTitle("Play area")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: locating) {
-            guard locating else { return }
-            let coordinate = await client.requestPlayAreaLocation()
-            guard !Task.isCancelled, locating else { return }
-            locating = false
-            guard let coordinate else { locationError = true; return }
-            center = coordinate
-            camera = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: radius * 3, longitudinalMeters: radius * 3))
-            commit()
-        }
-        .alert("Location unavailable", isPresented: $locationError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Check location access in Settings or tap the map to place the center.")
-        }
-    }
-
-    private func commit() {
-        if let c = center { client.setGeofence(center: c, radius: radius) }
     }
 }

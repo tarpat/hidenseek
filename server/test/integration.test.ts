@@ -32,7 +32,10 @@ class Client {
       this.msgs.push(m);
       if (m.type === 'state') this.state = m;
       if (m.type === 'joined') ({ token: this.token, code: this.code, playerId: this.id } = m);
-      if (m.type === 'snapshot') (this.snapshot = m, this.snaps.push(m));
+      if (m.type === 'snapshot') {
+        this.snapshot = m;
+        this.snaps.push(m);
+      }
       if (m.type === 'chat') this.chats.push(m.msg);
       if (m.type === 'results') this.results = m;
       if (m.type === 'event') this.events.push(m.event);
@@ -98,12 +101,18 @@ test('leader settings notify other players and optionally reveal live seeker pos
     leader.send({ type: 'update_settings', patch: { headStartMs: 0 } });
     leader.send({ type: 'start' });
     await until(() => hider.state?.status === 'active' && seeker.state?.status === 'active');
-    assert.deepEqual(changes(hider).map((e) => e.changedKeys), [['center', 'radiusM'], ['headStartMs']]);
+    assert.deepEqual(
+      changes(hider).map((e) => e.changedKeys),
+      [['center', 'radiusM'], ['headStartMs']],
+    );
 
     seeker.send({ type: 'location', lat: 30, lng: -97, acc: 5, speed: 2 });
     hider.send({ type: 'location', lat: 30.0001, lng: -97, acc: 5, speed: 1 });
     await until(() => hider.state.live.some((p: any) => p.id === hider.id) && seeker.state.live.some((p: any) => p.id === seeker.id));
-    assert.equal(hider.state.live.some((p: any) => p.id === seeker.id), false);
+    assert.equal(
+      hider.state.live.some((p: any) => p.id === seeker.id),
+      false,
+    );
 
     leader.send({ type: 'update_settings', patch: { hidersSeeSeekers: true, seekersSeeEachOther: false, showTeamSpeed: false } });
     await until(() => hider.state.settings.hidersSeeSeekers && seeker.state.settings.hidersSeeSeekers);
@@ -113,11 +122,17 @@ test('leader settings notify other players and optionally reveal live seeker pos
     const liveSeeker = hider.state.live.find((p: any) => p.id === seeker.id);
     assert.equal(liveSeeker.lat, 30);
     assert.equal(liveSeeker.speed, 2);
-    assert.equal(seeker.state.live.some((p: any) => p.id === hider.id), false);
+    assert.equal(
+      seeker.state.live.some((p: any) => p.id === hider.id),
+      false,
+    );
 
     leader.send({ type: 'update_settings', patch: { hidersSeeSeekers: false } });
     await until(() => !hider.state.settings.hidersSeeSeekers && !leader.state.settings.hidersSeeSeekers);
-    assert.equal(hider.state.live.some((p: any) => p.id === seeker.id), false);
+    assert.equal(
+      hider.state.live.some((p: any) => p.id === seeker.id),
+      false,
+    );
     assert.equal(changes(hider)[3].settings.hidersSeeSeekers, false);
     assert.equal(changes(leader).length, 0);
   } finally {
@@ -138,7 +153,11 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     S1.send({ type: 'join', code: L.code, name: 'S1', color: '#ffff00' });
     await until(() => H1.id && H2.id && S1.id, 2000, 'joins');
     await until(() => L.state?.roster.length === 4, 2000, 'roster');
-    assert.ok(L.has((m) => m.type === 'avatars' && Object.values(m.avatars).includes('AAAA')) || H1.has((m) => m.type === 'avatars' && Object.values(m.avatars).includes('AAAA')), 'avatars are relayed');
+    assert.ok(
+      L.has((m) => m.type === 'avatars' && Object.values(m.avatars).includes('AAAA')) ||
+        H1.has((m) => m.type === 'avatars' && Object.values(m.avatars).includes('AAAA')),
+      'avatars are relayed',
+    );
 
     // only the leader can change things
     await H1.expectError(() => H1.send({ type: 'set_role', playerId: H1.id, role: 'seeker' }), /leader/);
@@ -156,7 +175,12 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     await until(() => H1.state?.settings.headStartMs === 800 && H1.state?.settings.center, 2000, 'settings');
     assert.equal(H1.state.settings.bogus, undefined, 'unknown settings are dropped');
 
-    for (const [c, off] of [[L, 0], [S1, 1], [H1, 2], [H2, 3]] as [Client, number][]) {
+    for (const [c, off] of [
+      [L, 0],
+      [S1, 1],
+      [H1, 2],
+      [H2, 3],
+    ] as [Client, number][]) {
       c.send({ type: 'location', lat: 30.2849 + off * 1e-4, lng: -97.7341, acc: 5, speed: 1 + off });
     }
     await sleep(120);
@@ -215,6 +239,13 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     await until(() => H2.msgs.filter((m) => m.type === 'track_ack').pop().count === 50, 2000, 'overlap ack');
     S1.send({ type: 'track_batch', from: 0, points: pts(20, base) });
 
+    // a hider-channel photo H1 hasn't downloaded yet
+    const hup = await fetch(`http://localhost:${port}/media`, { method: 'POST', headers: { ...H2.headers(), 'content-type': 'image/jpeg' }, body: bytes });
+    const hiderMedia = ((await hup.json()) as any).mediaId;
+    H2.send({ type: 'chat', id: 'hm', channel: 'hiders', kind: 'photo', mediaId: hiderMedia, mime: 'image/jpeg', size: bytes.length });
+    await until(() => H1.chats.some((c) => c.id === 'hm'), 2000, 'hider photo envelope');
+    const getHiderMedia = () => fetch(`http://localhost:${port}/media/${hiderMedia}`, { headers: H1.headers() });
+
     // tag during hunt
     await until(() => Date.now() - H1.state.timing.startsAt > 900, 2000, 'head start over');
     S1.send({ type: 'tag', hiderId: H1.id });
@@ -227,6 +258,13 @@ test('a full game: roles, head start, pings, visibility, tagging, chat, media, t
     H2.send({ type: 'chat', id: 'h1', channel: 'hiders', kind: 'text', body: 'psst' });
     await sleep(150);
     assert.ok(!H1.chats.some((c) => c.id === 'h1'), 'converted player no longer receives hider chat');
+    assert.equal((await getHiderMedia()).status, 200, 'converted player can still download hider media posted before the tag');
+    await H1.expectError(() => H1.send({ type: 'chat', id: 'h2', channel: 'hiders', kind: 'text', body: 'still here?' }), /cannot post/);
+    S1.send({ type: 'chat', id: 's2', channel: 'seekers', kind: 'text', body: 'welcome' });
+    await until(() => H1.chats.some((c) => c.id === 's2'), 2000, 'converted player receives seeker chat');
+    H1.send({ type: 'chat', id: 's3', channel: 'seekers', kind: 'text', body: 'thanks' });
+    await until(() => S1.chats.some((c) => c.id === 's3'), 2000, 'converted player can post to seekers');
+    assert.ok(!H2.chats.some((c) => c.id === 's2' || c.id === 's3'), 'hiders never see seeker chat');
 
     // last tag ends the game and produces results
     L.send({ type: 'tag', hiderId: H2.id });
@@ -334,31 +372,38 @@ test('lobby: random roles, late join, kick, leave, leader hand-over, bad input',
 test('restart recovery: phones hand back their encrypted snapshot and the game resumes; leader wins; tampering fails', async () => {
   const appA = createApp(fast);
   const portA = await appA.listen(0);
-  const L = await Client.connect(portA);
-  L.send({ type: 'create', name: 'Lead', color: '#ff0000' });
-  await until(() => L.code);
-  const P = await Client.connect(portA);
-  P.send({ type: 'join', code: L.code, name: 'Pat', color: '#00ff00' });
-  await until(() => P.id);
-  L.send({ type: 'set_role', playerId: L.id, role: 'seeker' });
-  L.send({ type: 'set_role', playerId: P.id, role: 'hider' });
-  L.send({ type: 'update_settings', patch: { headStartMs: 60_000, durationMs: 600_000 } });
-  await until(() => P.state?.role === 'hider' && P.state.settings.headStartMs === 60_000);
-  L.send({ type: 'start' });
-  await until(() => P.state.status === 'active');
-  // Snapshots are throttled to one per ~3 s. Wait for the leader to hold one taken AFTER the start.
-  const status = (snap: any) => decryptSnapshot('test-secret', L.code, snap.blob)?.engine.status;
-  await until(() => L.snapshot && status(L.snapshot) === 'active', 10_000, 'a post-start snapshot');
-  const latest = L.snapshot;
-  // Pat's copy is the stale lobby-time snapshot: older version AND older state.
-  const stale = P.snaps[0];
-  assert.equal(status(stale), 'lobby');
-  assert.ok(stale.version < latest.version);
-  const { code } = L;
-  const tokens = { L: L.token, P: P.token };
-  L.ws.close();
-  P.ws.close();
-  await appA.close(); // "Render restarted": all memory is gone
+  let latest: any, stale: any, code!: string, tokens!: { L: string; P: string };
+  let L!: Client, P!: Client;
+  try {
+    L = await Client.connect(portA);
+    L.send({ type: 'create', name: 'Lead', color: '#ff0000' });
+    await until(() => L.code);
+    P = await Client.connect(portA);
+    P.send({ type: 'join', code: L.code, name: 'Pat', color: '#00ff00' });
+    await until(() => P.id);
+    L.send({ type: 'set_role', playerId: L.id, role: 'seeker' });
+    L.send({ type: 'set_role', playerId: P.id, role: 'hider' });
+    L.send({ type: 'update_settings', patch: { headStartMs: 60_000, durationMs: 600_000 } });
+    await until(() => P.state?.role === 'hider' && P.state.settings.headStartMs === 60_000);
+    const status = (snap: any) => decryptSnapshot('test-secret', L.code, snap.blob)?.engine.status;
+    // Make sure Pat holds a lobby-time snapshot before the game starts (snapshots are throttled to ~3 s).
+    await until(() => P.snaps.some((sn) => status(sn) === 'lobby'), 10_000, 'a lobby snapshot');
+    L.send({ type: 'start' });
+    await until(() => P.state.status === 'active');
+    // Wait for the leader to hold one taken AFTER the start.
+    await until(() => L.snapshot && status(L.snapshot) === 'active', 10_000, 'a post-start snapshot');
+    latest = L.snapshot;
+    // Pat's copy is the stale lobby-time snapshot: older version AND older state.
+    stale = P.snaps.find((sn) => status(sn) === 'lobby');
+    assert.equal(status(stale), 'lobby');
+    assert.ok(stale.version < latest.version);
+    code = L.code;
+    tokens = { L: L.token, P: P.token };
+    L.ws.close();
+    P.ws.close();
+  } finally {
+    await appA.close(); // "Render restarted": all memory is gone
+  }
 
   const appB = createApp(fast);
   const portB = await appB.listen(0);
@@ -366,7 +411,10 @@ test('restart recovery: phones hand back their encrypted snapshot and the game r
     assert.equal(appB.registry.rooms.size, 0);
     const L2 = await Client.connect(portB);
     const P2 = await Client.connect(portB);
-    for (const [c, tok, snap] of [[L2, tokens.L, latest], [P2, tokens.P, stale]] as [Client, string, any][]) {
+    for (const [c, tok, snap] of [
+      [L2, tokens.L, latest],
+      [P2, tokens.P, stale],
+    ] as [Client, string, any][]) {
       c.send({ type: 'rejoin', code, token: tok });
       await until(() => c.has((m) => m.type === 'need_restore'), 2000, 'need_restore');
       c.send({ type: 'restore', code, token: tok, version: snap.version, blob: snap.blob });
@@ -410,5 +458,120 @@ test('restart recovery: phones hand back their encrypted snapshot and the game r
     }
   } finally {
     await appB.close();
+  }
+});
+
+test('power-ups: every use is announced to everyone; pulse pings and sense results stay with seekers', async () => {
+  const app = createApp(fast);
+  const port = await app.listen(0);
+  try {
+    const leader = await Client.connect(port);
+    leader.send({ type: 'create', name: 'Leader' });
+    await until(() => leader.code);
+    const hider = await Client.connect(port);
+    const seeker = await Client.connect(port);
+    const seeker2 = await Client.connect(port);
+    hider.send({ type: 'join', code: leader.code, name: 'Hider' });
+    seeker.send({ type: 'join', code: leader.code, name: 'Seeker' });
+    seeker2.send({ type: 'join', code: leader.code, name: 'Seeker2' });
+    await until(() => hider.id && seeker.id && seeker2.id);
+    leader.send({ type: 'set_role', playerId: leader.id, role: 'hider' });
+    leader.send({ type: 'set_role', playerId: hider.id, role: 'hider' });
+    leader.send({ type: 'set_role', playerId: seeker.id, role: 'seeker' });
+    leader.send({ type: 'set_role', playerId: seeker2.id, role: 'seeker' });
+    leader.send({ type: 'update_settings', patch: { headStartMs: 0, pingIntervalMs: 3_600_000, powerupsEnabled: true, powerupCharges: 2 } });
+    leader.send({ type: 'start' });
+    await until(() => hider.state?.status === 'active' && seeker.state?.powerups?.charges === 2);
+    for (const c of [leader, hider, seeker, seeker2]) c.send({ type: 'location', lat: 30, lng: -97, acc: 5, speed: 0 });
+    await until(() => seeker.state.live.some((p: any) => p.id === seeker.id));
+
+    const used = (c: Client, power: string) => c.events.find((e) => e.type === 'powerup' && e.power === power);
+    hider.send({ type: 'use_powerup', power: 'ghost' });
+    await until(() => used(seeker, 'ghost') && used(leader, 'ghost'), 2000, 'everyone hears about ghost');
+    seeker.send({ type: 'use_powerup', power: 'pulse' });
+    await until(() => used(hider, 'pulse') && seeker.state.lastPing?.seekersOnly, 2000, 'pulse announced');
+    await sleep(150);
+    assert.equal(
+      hider.events.some((e) => e.type === 'ping' && e.seekersOnly),
+      false,
+      'pulse locations stay with seekers',
+    );
+    assert.equal(hider.state.lastPing, null);
+    assert.equal(
+      seeker.state.lastPing.positions.some((p: any) => p.id === hider.id),
+      false,
+      'ghosted hider left out',
+    );
+
+    // Sense: everyone is told it was used, only seekers get the answer.
+    seeker2.send({ type: 'use_powerup', power: 'sense' });
+    await until(() => used(hider, 'sense') && used(seeker, 'sense'), 2000, 'sense announced');
+    assert.equal(used(seeker, 'sense').near, true);
+    assert.equal('near' in used(hider, 'sense'), false);
+    await hider.expectError(() => hider.send({ type: 'use_powerup', power: 'pulse' }), /only seekers/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('play area: leader can set a rectangle or drawn boundary; bad shapes are rejected', async () => {
+  const app = createApp(fast);
+  const port = await app.listen(0);
+  try {
+    const leader = await Client.connect(port);
+    leader.send({ type: 'create', name: 'Leader' });
+    await until(() => leader.code && leader.state);
+    const sq = (m: number) => m / 111_320;
+    const rect = [
+      { lat: 30, lng: -97 },
+      { lat: 30, lng: -97 + sq(200) },
+      { lat: 30 + sq(100), lng: -97 + sq(200) },
+      { lat: 30 + sq(100), lng: -97 },
+    ];
+    leader.send({ type: 'set_geofence', shape: 'rectangle', points: rect });
+    await until(() => leader.state.settings.shape === 'rectangle');
+    assert.equal(leader.state.settings.polygon.length, 4);
+    assert.ok(leader.state.settings.radiusM > 70 && leader.state.settings.radiusM < 90, 'radius of a circle with the same area');
+    assert.ok(Math.abs(leader.state.settings.center.lat - (30 + sq(50))) < 1e-6, 'center is the centroid');
+
+    const bowtie = [rect[0], rect[2], rect[1], rect[3]];
+    await leader.expectError(() => leader.send({ type: 'set_geofence', shape: 'polygon', points: bowtie }), /crosses itself/);
+
+    leader.send({ type: 'set_geofence', shape: 'circle', lat: 30, lng: -97, radius: 300 });
+    await until(() => leader.state.settings.shape === 'circle');
+    assert.equal(leader.state.settings.polygon, undefined);
+    assert.equal(leader.state.settings.radiusM, 300);
+  } finally {
+    await app.close();
+  }
+});
+
+test('cleanup: a game is deleted as soon as its last player leaves', async () => {
+  const app = createApp(fast);
+  const port = await app.listen(0);
+  const games = async () => ((await (await fetch(`http://localhost:${port}/health`)).json()) as { games: number }).games;
+  try {
+    const leader = await Client.connect(port);
+    leader.send({ type: 'create', name: 'Leader' });
+    await until(() => leader.code && leader.state);
+    const other = await Client.connect(port);
+    other.send({ type: 'join', code: leader.code, name: 'Other' });
+    await until(() => other.state);
+    assert.equal(await games(), 1);
+
+    leader.send({ type: 'leave' });
+    await until(() => other.state.roster.some((p: any) => p.id === other.id && p.isLeader), 2000, 'leader hand-over');
+    assert.equal(await games(), 1, 'a game with a player left is kept');
+
+    other.send({ type: 'leave' });
+    const deadline = Date.now() + 2000;
+    while ((await games()) !== 0) {
+      if (Date.now() > deadline) throw new Error('game was not deleted');
+      await sleep(20);
+    }
+    const again = await Client.connect(port);
+    await again.expectError(() => again.send({ type: 'join', code: leader.code, name: 'Late' }), /./);
+  } finally {
+    await app.close();
   }
 });

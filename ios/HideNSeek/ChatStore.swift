@@ -12,7 +12,11 @@ final class ChatStore {
         self.code = code
         messages = GameFiles.loadMessages(code)
     }
-    func reset() { saveNow(); messages = []; code = nil }
+    func reset() {
+        saveNow()
+        messages = []
+        code = nil
+    }
 
     func has(_ id: String) -> Bool { messages.contains { $0.id == id } }
 
@@ -46,7 +50,6 @@ final class ChatStore {
     }
 }
 
-
 /// Saves a game's photos and videos (never GIFs) to the Photos library, once.
 @Observable
 @MainActor
@@ -65,7 +68,10 @@ final class MediaSaver {
         let todo = media.filter { $0.saved != true }
         let items = todo.compactMap { m in chat.mediaURL(m).map { (url: $0, isVideo: m.kind == "video") } }
             .filter { FileManager.default.fileExists(atPath: $0.url.path) }
-        guard !items.isEmpty else { message = "No new photos or videos to save."; return }
+        guard !items.isEmpty else {
+            message = "No new photos or videos to save."
+            return
+        }
         do {
             let f = DateFormatter()
             f.dateStyle = .medium

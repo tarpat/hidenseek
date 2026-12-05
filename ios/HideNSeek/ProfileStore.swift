@@ -26,8 +26,8 @@ final class ProfileStore {
         name = d.string(forKey: "profile.name") ?? ""
         colorHex = d.string(forKey: "profile.color") ?? ProfileStore.palette.randomElement()!
         serverURL = d.string(forKey: "server.url") ?? "ws://localhost:8080/ws"
-        metric = d.object(forKey: "prefs.metric") as? Bool ?? false // mph by default
-        autoSaveMedia = d.object(forKey: "prefs.autosave") as? Bool ?? false // off by default
+        metric = d.object(forKey: "prefs.metric") as? Bool ?? false  // mph by default
+        autoSaveMedia = d.object(forKey: "prefs.autosave") as? Bool ?? false  // off by default
         if let id = d.string(forKey: "device.id") {
             deviceID = id
         } else {

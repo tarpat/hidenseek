@@ -1,15 +1,17 @@
-import Foundation
-import UIKit
-import SwiftUI
-import ImageIO
 import AVFoundation
+import Foundation
+import ImageIO
 import Photos
 import PhotosUI
+import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
 enum MediaError: LocalizedError {
-    case unreadable, cannotStripLocation, uploadFailed(String), expired, noPhotosAccess
+    case unreadable, cannotStripLocation
+    case uploadFailed(String)
+    case expired, noPhotosAccess
 
     var errorDescription: String? {
         switch self {
@@ -25,7 +27,7 @@ enum MediaError: LocalizedError {
 struct PreparedMedia {
     let url: URL
     let mime: String
-    let kind: String // photo | video
+    let kind: String  // photo | video
     let size: Double
 }
 
@@ -84,7 +86,9 @@ struct Endpoint {
         c.path = ""
         c.query = nil
         guard let u = c.url else { return nil }
-        base = u; self.code = code; self.token = token
+        base = u
+        self.code = code
+        self.token = token
     }
 
     func request(_ path: String, query: [URLQueryItem] = [], method: String = "GET") -> URLRequest {
@@ -108,7 +112,10 @@ enum Transfer {
             let (data, resp) = try await URLSession.shared.upload(for: req, fromFile: file)
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if status == 200, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let id = o["mediaId"] as? String { return id }
-            if status == 503 { try await Task.sleep(for: .seconds(5)); continue }
+            if status == 503 {
+                try await Task.sleep(for: .seconds(5))
+                continue
+            }
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? "HTTP \(status)"
             throw MediaError.uploadFailed(msg)
         }
@@ -125,7 +132,20 @@ enum Transfer {
         try FileManager.default.moveItem(at: tmp, to: dest)
     }
 
-    struct GifItem: Decodable, Identifiable { let id: String; let url: String; let preview: String?; let w: Double; let h: Double }
+    struct GifItem: Decodable, Identifiable {
+        let id: String
+        let url: String
+        let preview: String?
+        let w: Double
+        let h: Double
+
+        /// What the picker shows: the small animated preview, or the GIF itself if the server sent a
+        /// still image (older servers send GIPHY's `_still` rendition, whose file ends in `_s.gif`).
+        var animatedPreview: String {
+            guard let preview, let file = URL(string: preview)?.lastPathComponent, !file.contains("_s.") else { return url }
+            return preview
+        }
+    }
 
     static func gifs(query: String, endpoint: Endpoint) async throws -> [GifItem] {
         struct R: Decodable { let gifs: [GifItem] }
@@ -145,7 +165,8 @@ enum PhotosSaver {
             let albumReq = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: album)
             var placeholders: [PHObjectPlaceholder] = []
             for item in items {
-                let r = item.isVideo
+                let r =
+                    item.isVideo
                     ? PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: item.url)
                     : PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: item.url)
                 if let p = r?.placeholderForCreatedAsset { placeholders.append(p) }
@@ -180,7 +201,9 @@ enum Notifier {
 struct MovieFile: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(contentType: .movie) { m in SentTransferredFile(m.url) } importing: { received in
+        FileRepresentation(contentType: .movie) { m in
+            SentTransferredFile(m.url)
+        } importing: { received in
             let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + received.file.pathExtension)
             try FileManager.default.copyItem(at: received.file, to: dest)
             return MovieFile(url: dest)
@@ -224,44 +247,142 @@ struct CameraPicker: UIViewControllerRepresentable {
 
 // MARK: Animated GIFs
 
+/// Shared GIF loader: raw bytes come from a dedicated URLSession with an on-disk cache, frames are
+/// decoded off the main thread with ImageIO already downsampled to the display size, and the decoded
+/// result is kept in a cost-limited memory cache. Concurrent requests for the same GIF share one task.
 enum GIFCache {
-    static let cache = NSCache<NSURL, UIImage>()
+    private static let memory: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 48 * 1024 * 1024
+        return c
+    }()
 
-    static func load(_ url: URL) async -> UIImage? {
-        if let c = cache.object(forKey: url as NSURL) { return c }
-        guard let (data, _) = try? await URLSession.shared.data(from: url), let img = animated(from: data) else { return nil }
-        cache.setObject(img, forKey: url as NSURL)
-        return img
+    private static let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.urlCache = URLCache(memoryCapacity: 8 * 1024 * 1024, diskCapacity: 100 * 1024 * 1024, directory: nil)
+        cfg.requestCachePolicy = .returnCacheDataElseLoad
+        return URLSession(configuration: cfg)
+    }()
+
+    private actor InFlight {
+        var tasks: [String: Task<UIImage?, Never>] = [:]
+        func task(for key: String, make: () -> Task<UIImage?, Never>) -> Task<UIImage?, Never> {
+            if let t = tasks[key] { return t }
+            let t = make()
+            tasks[key] = t
+            return t
+        }
+        func finish(_ key: String) { tasks[key] = nil }
+    }
+    private static let inFlight = InFlight()
+
+    /// `maxPixel` is the largest edge, in pixels, that frames are decoded at.
+    static func load(_ url: URL, maxPixel: Int = 400) async -> UIImage? {
+        let key = "\(maxPixel)|\(url.absoluteString)"
+        if let c = memory.object(forKey: key as NSString) { return c }
+        let task = await inFlight.task(for: key) {
+            Task.detached(priority: .userInitiated) {
+                var result: UIImage?
+                if let (data, resp) = try? await session.data(from: url),
+                    (resp as? HTTPURLResponse)?.statusCode ?? 200 == 200,
+                    let img = animated(from: data, maxPixel: maxPixel)
+                {
+                    memory.setObject(img, forKey: key as NSString, cost: cost(of: img))
+                    result = img
+                }
+                await inFlight.finish(key)
+                return result
+            }
+        }
+        return await task.value
     }
 
-    static func animated(from data: Data) -> UIImage? {
+    private static func cost(of img: UIImage) -> Int {
+        let frames = img.images ?? [img]
+        return frames.reduce(0) { $0 + Int($1.size.width * $1.scale * $1.size.height * $1.scale) * 4 }
+    }
+
+    /// Decodes at most `maxFrames` frames (dropping evenly) at a reduced size, keeping the total duration.
+    static func animated(from data: Data, maxPixel: Int, maxFrames: Int = 60) -> UIImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let count = min(CGImageSourceGetCount(src), 80)
-        if count <= 1 { return UIImage(data: data) }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        let count = CGImageSourceGetCount(src)
+        if count <= 1 {
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+            return UIImage(cgImage: cg)
+        }
+        let step = max(1, Int((Double(count) / Double(maxFrames)).rounded(.up)))
         var frames: [UIImage] = []
         var total = 0.0
+        for i in stride(from: 0, to: count, by: step) {
+            if let cg = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) { frames.append(UIImage(cgImage: cg)) }
+        }
         for i in 0..<count {
-            guard let cg = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
-            frames.append(UIImage(cgImage: cg))
             let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
             let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
             let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
-            total += max(delay, 0.02)
+            total += delay < 0.02 ? 0.1 : delay
         }
+        guard !frames.isEmpty else { return nil }
         return UIImage.animatedImage(with: frames, duration: total)
+    }
+}
+
+/// Image view that only animates while it is on screen.
+final class GIFImageView: UIImageView {
+    var loadTask: Task<Void, Never>?
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            stopAnimating()
+        } else if image?.images != nil {
+            startAnimating()
+        }
     }
 }
 
 struct GIFView: UIViewRepresentable {
     let url: URL
-    func makeUIView(context: Context) -> UIImageView {
-        let v = UIImageView()
-        v.contentMode = .scaleAspectFit
+    var fill = false
+    var maxPixel = 400
+
+    final class Coordinator { var url: URL? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> GIFImageView {
+        let v = GIFImageView()
+        v.contentMode = fill ? .scaleAspectFill : .scaleAspectFit
         v.clipsToBounds = true
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         v.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        Task { v.image = await GIFCache.load(url) }
+        context.coordinator.url = url
+        start(v)
         return v
     }
-    func updateUIView(_ v: UIImageView, context: Context) {}
+
+    func updateUIView(_ v: GIFImageView, context: Context) {
+        guard context.coordinator.url != url else { return }
+        context.coordinator.url = url
+        v.loadTask?.cancel()
+        v.image = nil
+        start(v)
+    }
+
+    static func dismantleUIView(_ v: GIFImageView, coordinator: Coordinator) { v.loadTask?.cancel() }
+
+    private func start(_ v: GIFImageView) {
+        let url = url
+        let px = maxPixel
+        v.loadTask = Task { [weak v] in
+            let img = await GIFCache.load(url, maxPixel: px)
+            guard !Task.isCancelled, let v else { return }
+            v.image = img
+            if v.window != nil, img?.images != nil { v.startAnimating() }
+        }
+    }
 }

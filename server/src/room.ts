@@ -72,7 +72,11 @@ export class Room {
   endedHandled = false;
   results?: unknown;
 
-  constructor(readonly code: string, readonly engine: GameEngine, readonly now: () => number = Date.now) {
+  constructor(
+    readonly code: string,
+    readonly engine: GameEngine,
+    readonly now: () => number = Date.now,
+  ) {
     this.lastActivity = now();
   }
 
@@ -131,8 +135,7 @@ export class Room {
     const sender = this.engine.players.get(env.senderId);
     if (!sender) return { ok: false, error: 'not in game' };
     if (!canRead(sender.role, env.channel)) return { ok: false, error: 'you cannot post in that channel' };
-    let pending: Set<string>;
-    pending = new Set();
+    const pending = new Set<string>();
     for (const p of this.engine.players.values()) if (p.id !== env.senderId && canRead(p.role, env.channel)) pending.add(p.id);
     if (env.mediaId) {
       const m = this.media.get(env.mediaId);
@@ -147,16 +150,13 @@ export class Room {
     return { ok: true };
   }
 
-  /** Send queued envelopes to a (re)connected player, if they may still read them. */
+  /**
+   * Send queued envelopes to a (re)connected player. Recipients were fixed when each message was
+   * posted, so a hider tagged while offline still gets hider messages sent before the tag.
+   */
   redeliver(id: string): void {
-    const role = this.engine.players.get(id)?.role;
-    if (!role) return;
-    for (const q of this.queue.values()) {
-      if (q.pending.has(id)) {
-        if (canRead(role, q.env.channel)) this.send(id, { type: 'chat', msg: q.env });
-        else q.pending.delete(id);
-      }
-    }
+    if (!this.engine.players.has(id)) return;
+    for (const q of this.queue.values()) if (q.pending.has(id)) this.send(id, { type: 'chat', msg: q.env });
   }
 
   ackChat(id: string, envId: string): void {
@@ -180,7 +180,11 @@ export class Room {
     return id;
   }
 
-  /** Returns the media only to a recipient who is still waiting for it. */
+  /**
+   * Returns the media only to a recipient who is still waiting for it. Recipients are fixed when
+   * the message is posted, so a hider tagged afterwards can still download it: they keep what
+   * was sent while they were on the team, and get nothing new.
+   */
   getMedia(mediaId: string, playerId: string): StoredMedia | undefined {
     const m = this.media.get(mediaId);
     if (!m || !m.pending || !m.pending.has(playerId)) return undefined;
@@ -196,10 +200,11 @@ export class Room {
 
   sweepRelay(): void {
     const t = this.now();
-    for (const [id, q] of this.queue) if (t >= q.expires) {
-      this.queue.delete(id);
-      if (q.env.mediaId) this.dropMedia(q.env.mediaId);
-    }
+    for (const [id, q] of this.queue)
+      if (t >= q.expires) {
+        this.queue.delete(id);
+        if (q.env.mediaId) this.dropMedia(q.env.mediaId);
+      }
     for (const [id, m] of this.media) if (t >= m.expires) this.dropMedia(id);
   }
 
@@ -294,15 +299,26 @@ export class Registry {
     return room;
   }
 
+  /** Delete a game and everything it holds (media, queued chat, routes). */
+  remove(code: string): void {
+    const r = this.rooms.get(code);
+    if (!r) return;
+    r.wipe();
+    this.rooms.delete(code);
+  }
+
+  /**
+   * Runs every minute. Deletes a game that has no players left, one nobody has been connected to
+   * for `maxIdleMs` (long enough to ride out dropped connections and server restarts), and an
+   * ended game `maxIdleMs` after it ended (time for everyone to fetch results).
+   */
   sweep(maxIdleMs = 30 * 60_000): void {
     const t = this.now();
     for (const [code, r] of this.rooms) {
+      const empty = r.members.size === 0;
       const ended = r.engine.status === 'ended' && t - r.engine.endedAt > maxIdleMs;
       const idle = r.connectedIds().length === 0 && t - r.lastActivity > maxIdleMs;
-      if (ended || idle) {
-        r.wipe();
-        this.rooms.delete(code);
-      }
+      if (empty || ended || idle) this.remove(code);
     }
   }
 }

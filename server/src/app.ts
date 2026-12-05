@@ -16,6 +16,7 @@ import {
   type Room,
 } from './room';
 import { buildResults } from './stats';
+import { cleanPolygon, equivalentRadiusM, polygonCentroid } from './geo';
 
 export interface AppOptions {
   secret?: string; // key for encrypting restart snapshots (set SNAPSHOT_SECRET on Render!)
@@ -143,6 +144,11 @@ export function createApp(opts: AppOptions = {}) {
       if (reason) sendTo(m.socket, { type: 'error', message: reason, fatal: true });
       m.socket.close(4001, reason ?? 'left');
     }
+    if (room.members.size === 0) {
+      // The last player left: nobody can rejoin a game with no members, so delete it now.
+      registry.remove(room.code);
+      return;
+    }
     if (wasLeader) promoteLeader(room);
     emit(room, events);
     room.stateDirty = true;
@@ -160,7 +166,23 @@ export function createApp(opts: AppOptions = {}) {
 
   function emit(room: Room, events: GameEvent[]) {
     if (!events.length) return;
-    for (const e of events) room.broadcast({ type: 'event', event: e }, e.type === 'settings_changed' ? e.by : undefined);
+    for (const e of events) {
+      const audience = 'audience' in e ? e.audience : undefined;
+      if (audience && room.engine.status !== 'ended') {
+        // Team-only events (seeker Pulses) go to that team and referees.
+        for (const p of room.engine.players.values()) {
+          if (p.role === audience || p.role === 'referee') room.send(p.id, { type: 'event', event: e });
+        }
+      } else if (e.type === 'powerup' && e.near !== undefined) {
+        // Everyone hears that Proximity sense was used; only seekers and referees get the answer.
+        const { near: _near, ...rest } = e;
+        for (const p of room.engine.players.values()) {
+          room.send(p.id, { type: 'event', event: p.role === 'seeker' || p.role === 'referee' ? e : rest });
+        }
+      } else {
+        room.broadcast({ type: 'event', event: e }, e.type === 'settings_changed' ? e.by : undefined);
+      }
+    }
     room.pushStates();
     room.snapshotDirty = true;
     if (events.some((e) => e.type === 'ended') && !room.endedHandled) onEnded(room);
@@ -273,21 +295,21 @@ export function createApp(opts: AppOptions = {}) {
       }
       case 'join': {
         const room = typeof m.code === 'string' ? registry.get(m.code) : undefined;
-        if (!room) return fail(ws, 'game not found'), true;
-        if (room.engine.status === 'ended') return fail(ws, 'that game has ended'), true;
-        if (room.engine.status === 'active' && !room.engine.settings.allowLateJoin) return fail(ws, 'game already started'), true;
-        if (room.members.size >= MAX_PLAYERS) return fail(ws, 'game is full'), true;
+        if (!room) return (fail(ws, 'game not found'), true);
+        if (room.engine.status === 'ended') return (fail(ws, 'that game has ended'), true);
+        if (room.engine.status === 'active' && !room.engine.settings.allowLateJoin) return (fail(ws, 'game already started'), true);
+        if (room.members.size >= MAX_PLAYERS) return (fail(ws, 'game is full'), true);
         admitNew(ws, conn, room, cleanName(m.name), cleanColor(m.color), avatar, false);
         return true;
       }
       default: {
         // rejoin / restore: both carry code + token. 'restore' also carries a snapshot.
-        if (typeof m.code !== 'string' || typeof m.token !== 'string') return fail(ws, 'cannot rejoin', true), true;
+        if (typeof m.code !== 'string' || typeof m.token !== 'string') return (fail(ws, 'cannot rejoin', true), true);
         const code = m.code.toUpperCase();
         const room = registry.get(code);
         if (room) {
           const member = findMember(room, m.token);
-          if (!member) return fail(ws, 'cannot rejoin', true), true;
+          if (!member) return (fail(ws, 'cannot rejoin', true), true);
           if (avatar) member.avatar = avatar;
           enter(ws, conn, room, member, m.token);
           return true;
@@ -343,7 +365,9 @@ export function createApp(opts: AppOptions = {}) {
           const track = room.tracks.get(member.id) ?? [];
           room.tracks.set(member.id, track);
           if (from <= track.length) {
-            const fresh = (pts as number[][]).slice(track.length - from).filter((p) => Array.isArray(p) && p.length >= 5 && p.every((x) => typeof x === 'number'));
+            const fresh = (pts as number[][])
+              .slice(track.length - from)
+              .filter((p) => Array.isArray(p) && p.length >= 5 && p.every((x) => typeof x === 'number'));
             if (track.length + fresh.length <= 20_000) track.push(...fresh);
           }
           return sendTo(ws, { type: 'track_ack', epoch: room.epoch, count: track.length });
@@ -382,11 +406,17 @@ export function createApp(opts: AppOptions = {}) {
           return applySettings(room, member.id, sanitizeSettings(m.patch));
         case 'set_geofence': {
           needLeader();
+          if (m.shape === 'rectangle' || m.shape === 'polygon') {
+            const pts = cleanPolygon(m.points);
+            if (typeof pts === 'string') throw new Error(pts);
+            const radiusM = Math.round(equivalentRadiusM(pts));
+            return applySettings(room, member.id, { shape: m.shape, polygon: pts, center: polygonCentroid(pts), radiusM });
+          }
           const lat = num(m.lat, -90, 90);
           const lng = num(m.lng, -180, 180);
           const radius = num(m.radius, 10, 50_000);
           if (lat === null || lng === null || radius === null) throw new Error('bad geofence');
-          return applySettings(room, member.id, { center: { lat, lng }, radiusM: radius });
+          return applySettings(room, member.id, { shape: 'circle', polygon: undefined, center: { lat, lng }, radiusM: radius });
         }
         case 'start': {
           needLeader();
@@ -421,6 +451,10 @@ export function createApp(opts: AppOptions = {}) {
           return emit(room, eng.tag(member.id, String(m.hiderId)));
         case 'self_tag':
           return emit(room, eng.selfTag(member.id));
+
+        // --- power-ups ---
+        case 'use_powerup':
+          return emit(room, eng.usePowerup(member.id, m.power));
 
         // --- chat ---
         case 'chat': {
@@ -528,16 +562,17 @@ export function createApp(opts: AppOptions = {}) {
         const body: any = await r.json();
         const out = (body.data ?? []).map((g: any) => ({
           id: g.id,
-          url: g.images?.fixed_height?.url,
-          preview: g.images?.fixed_height_small_still?.url ?? g.images?.fixed_height?.url,
-          w: Number(g.images?.fixed_height?.width) || 200,
-          h: Number(g.images?.fixed_height?.height) || 200,
+          // Small renditions: downsampled fixed-width (~200px, fewer frames) for chat, smaller still for the picker.
+          url: (g.images?.fixed_width_downsampled ?? g.images?.fixed_width ?? g.images?.fixed_height)?.url,
+          preview: (g.images?.fixed_width_small ?? g.images?.fixed_width_downsampled ?? g.images?.fixed_width)?.url,
+          w: Number((g.images?.fixed_width_downsampled ?? g.images?.fixed_width)?.width) || 200,
+          h: Number((g.images?.fixed_width_downsampled ?? g.images?.fixed_width)?.height) || 200,
         }));
         return json(res, 200, { gifs: out.filter((g: any) => g.url) });
       }
       res.writeHead(404);
       res.end();
-    } catch (e) {
+    } catch {
       if (!res.headersSent) json(res, 500, { error: 'server error' });
     }
   });
@@ -605,8 +640,7 @@ export function createApp(opts: AppOptions = {}) {
   return {
     server,
     registry,
-    listen: (port: number) =>
-      new Promise<number>((resolve) => server.listen(port, () => resolve((server.address() as { port: number }).port))),
+    listen: (port: number) => new Promise<number>((resolve) => server.listen(port, () => resolve((server.address() as { port: number }).port))),
     close: () =>
       new Promise<void>((resolve) => {
         clearInterval(tickTimer);

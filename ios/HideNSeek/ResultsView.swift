@@ -1,6 +1,6 @@
-import SwiftUI
-import MapKit
 import Charts
+import MapKit
+import SwiftUI
 
 /// Results of the game that just ended (live). Waits for everyone's routes to arrive.
 struct LiveResultsView: View {
@@ -44,7 +44,9 @@ struct ResultsView: View {
                 mediaCard
                 if !results.awards.isEmpty { awards }
                 Picker("View", selection: $tab) {
-                    Text("Routes").tag(0); Text("Stats").tag(1); Text("Speed").tag(2)
+                    Text("Routes").tag(0)
+                    Text("Stats").tag(1)
+                    Text("Speed").tag(2)
                 }.pickerStyle(.segmented)
                 switch tab {
                 case 0: routesTab
@@ -79,7 +81,9 @@ struct ResultsView: View {
         if saver.photos + saver.videos > 0 && !saver.dismissed {
             VStack(alignment: .leading, spacing: 8) {
                 if saver.unsaved > 0 {
-                    Text("Save \(saver.photos) photo\(saver.photos == 1 ? "" : "s") and \(saver.videos) video\(saver.videos == 1 ? "" : "s") from this game to your Photos library?").font(.subheadline.bold())
+                    let photos = "\(saver.photos) photo\(saver.photos == 1 ? "" : "s")"
+                    let videos = "\(saver.videos) video\(saver.videos == 1 ? "" : "s")"
+                    Text("Save \(photos) and \(videos) from this game to your Photos library?").font(.subheadline.bold())
                     HStack {
                         Button("Save to Photos") { Task { await saver.save() } }.buttonStyle(.borderedProminent)
                         Button("Not now") { saver.dismissed = true }.buttonStyle(.bordered)
@@ -126,7 +130,7 @@ struct ResultsView: View {
         guard let v = a.value else { return "" }
         switch a.id {
         case "fastest": return " · " + Fmt.speed(v, metric: metric)
-        case "marathoner", "statue": return " · " + Fmt.dist(v, metric: metric)
+        case "marathoner", "statue": return " · " + Fmt.longDist(v, metric: metric)
         case "top_tagger": return " · \(Int(v)) tag\(Int(v) == 1 ? "" : "s")"
         default: return ""
         }
@@ -149,7 +153,19 @@ struct ResultsView: View {
         VStack(spacing: 10) {
             Map(initialPosition: .automatic) {
                 if let g = results.geofence {
-                    MapCircle(center: g.center.coordinate, radius: g.radiusM).foregroundStyle(.orange.opacity(0.06)).stroke(.orange, lineWidth: 2)
+                    if let poly = g.polygon, poly.count >= 3 {
+                        MapPolygon(coordinates: poly.map(\.coordinate)).foregroundStyle(.orange.opacity(0.06)).stroke(.orange, lineWidth: 2)
+                        if let f = g.finalPolygon, let r = g.finalRadiusM, r < g.radiusM {
+                            MapPolygon(coordinates: f.map(\.coordinate)).foregroundStyle(.clear)
+                                .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                        }
+                    } else {
+                        MapCircle(center: g.center.coordinate, radius: g.radiusM).foregroundStyle(.orange.opacity(0.06)).stroke(.orange, lineWidth: 2)
+                    }
+                    if g.polygon == nil, let f = g.finalRadiusM, f < g.radiusM {
+                        MapCircle(center: g.center.coordinate, radius: f).foregroundStyle(.clear)
+                            .stroke(.red, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    }
                 }
                 ForEach(visiblePlayers) { p in
                     let c = coords(p)
@@ -212,7 +228,12 @@ struct ResultsView: View {
                     chip("Seekers", on: false) { hidden = Set(results.players.filter { $0.startRole == .hider }.map(\.id)) }
                     ForEach(results.players) { p in
                         Button {
-                            if selected == p.id { selected = nil } else { selected = p.id; hidden.remove(p.id) }
+                            if selected == p.id {
+                                selected = nil
+                            } else {
+                                selected = p.id
+                                hidden.remove(p.id)
+                            }
                         } label: {
                             HStack(spacing: 5) {
                                 Circle().fill(Color(hex: p.color)).frame(width: 12, height: 12)
@@ -254,12 +275,26 @@ struct ResultsView: View {
                         if p.startRole == .hider { Text("Survived \(Fmt.clock(p.survivedMs))").font(.caption.bold()) }
                     }
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
-                        GridRow { stat("Distance", Fmt.dist(p.stats.distanceM, metric: metric)); stat("Top speed", Fmt.speed(p.stats.topSpeedMps, metric: metric)) }
-                        GridRow { stat("Avg moving", Fmt.speed(p.stats.avgMovingSpeedMps, metric: metric)); stat("Moving / still", "\(Fmt.clock(p.stats.movingMs)) / \(Fmt.clock(p.stats.stillMs))") }
-                        if p.startRole == .hider && p.finalRole == .seeker {
-                            GridRow { stat("As hider", Fmt.dist(p.stats.hiderDistanceM, metric: metric)); stat("As seeker", Fmt.dist(p.stats.seekerDistanceM, metric: metric)) }
+                        GridRow {
+                            stat("Distance", Fmt.longDist(p.stats.distanceM, metric: metric))
+                            stat("Top speed", Fmt.speed(p.stats.topSpeedMps, metric: metric))
                         }
-                        if p.tagsMade > 0 { GridRow { stat("Tags made", "\(p.tagsMade)"); Color.clear } }
+                        GridRow {
+                            stat("Avg moving", Fmt.speed(p.stats.avgMovingSpeedMps, metric: metric))
+                            stat("Moving / still / total", "\(Fmt.clock(p.stats.movingMs)) / \(Fmt.clock(p.stats.stillMs)) / \(Fmt.clock(p.stats.movingMs + p.stats.stillMs))")
+                        }
+                        if p.startRole == .hider && p.finalRole == .seeker {
+                            GridRow {
+                                stat("As hider", Fmt.longDist(p.stats.hiderDistanceM, metric: metric))
+                                stat("As seeker", Fmt.longDist(p.stats.seekerDistanceM, metric: metric))
+                            }
+                        }
+                        if p.tagsMade > 0 {
+                            GridRow {
+                                stat("Tags made", "\(p.tagsMade)")
+                                Color.clear
+                            }
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding()

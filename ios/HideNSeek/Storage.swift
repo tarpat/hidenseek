@@ -40,7 +40,7 @@ enum GameFiles {
 /// The phone's full-resolution route for the current game. Survives an app kill, and is re-uploaded
 /// to the server after dropouts or a server restart (the server tells us how many points it has).
 final class TrackBuffer {
-    private(set) var points: [[Double]] = [] // [t(ms, server clock), lat, lng, speed, accuracy]
+    private(set) var points: [[Double]] = []  // [t(ms, server clock), lat, lng, speed, accuracy]
     var sentCount = 0
     private var journalURL: URL?
     private var savedCount = 0
@@ -52,7 +52,8 @@ final class TrackBuffer {
         let url = directory.appendingPathComponent("track.jsonl")
         let decoder = JSONDecoder()
         if let legacy = try? Data(contentsOf: directory.appendingPathComponent("track.json")),
-           let previous = try? decoder.decode([[Double]].self, from: legacy) {
+            let previous = try? decoder.decode([[Double]].self, from: legacy)
+        {
             points = previous
         }
         journalURL = url
@@ -76,7 +77,8 @@ final class TrackBuffer {
 
     func saveIfNeeded() {
         guard let journalURL, let journalEnd, savedCount < points.count,
-              var data = try? JSONEncoder().encode(Array(points[savedCount...])) else { return }
+            var data = try? JSONEncoder().encode(Array(points[savedCount...]))
+        else { return }
         data.append(0x0A)
         if !FileManager.default.fileExists(atPath: journalURL.path) {
             guard journalEnd == 0, FileManager.default.createFile(atPath: journalURL.path, contents: nil) else { return }
@@ -107,7 +109,10 @@ final class TrackBuffer {
 
 /// Latest encrypted game snapshot from the server. We can't read it; we only hand it back after a server restart.
 enum SnapshotStore {
-    private struct Snap: Codable { var version: Int; var blob: String }
+    private struct Snap: Codable {
+        var version: Int
+        var blob: String
+    }
     static func save(code: String, version: Int, blob: String) {
         if let d = try? JSONEncoder().encode(Snap(version: version, blob: blob)) {
             try? d.write(to: GameFiles.dir(code).appendingPathComponent("snapshot.json"), options: .atomic)
@@ -115,7 +120,8 @@ enum SnapshotStore {
     }
     static func load(code: String) -> (version: Int, blob: String)? {
         guard let d = try? Data(contentsOf: GameFiles.dir(code).appendingPathComponent("snapshot.json")),
-              let s = try? JSONDecoder().decode(Snap.self, from: d) else { return nil }
+            let s = try? JSONDecoder().decode(Snap.self, from: d)
+        else { return nil }
         return (s.version, s.blob)
     }
     static func delete(code: String) { try? FileManager.default.removeItem(at: GameFiles.dir(code).appendingPathComponent("snapshot.json")) }

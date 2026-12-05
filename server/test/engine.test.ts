@@ -134,7 +134,10 @@ test('out of bounds needs 2 clear samples; hider converts after grace; returning
   g.onLocation('H2', at(400));
   clock.advance(59_000);
   g.onLocation('H2', at(400));
-  assert.equal(g.tick().some((e) => e.type === 'converted'), false);
+  assert.equal(
+    g.tick().some((e) => e.type === 'converted'),
+    false,
+  );
   clock.advance(2000);
   g.onLocation('H2', at(400));
   const conv = g.tick().find((e) => e.type === 'converted');
@@ -232,4 +235,287 @@ test('referee sees everyone live, and nobody can mutate state after the game end
   assert.equal(g.status, 'ended');
   assert.throws(() => g.tag('S1', 'H1'), /not active/);
   assert.deepEqual(g.onLocation('H1', at(0)), []);
+});
+
+test('zone shrink: off by default, radius never changes', () => {
+  const { g, clock } = setup();
+  g.start();
+  clock.advance(30 * MIN);
+  assert.equal(g.zoneRadiusM(), 200);
+  assert.equal(g.zone().nextShrinkAt, null);
+});
+
+test('zone shrink: steps on schedule, stops at the minimum, and moves the boundary', () => {
+  // 1 min head start, 20 min hunt; first shrink 2 min into the hunt, then every 3 min, -50% each, min 60 m.
+  const { g, clock } = setup({
+    headStartMs: MIN,
+    durationMs: 20 * MIN,
+    pingIntervalMs: 60 * MIN,
+    darkHiderMs: 0,
+    shrinkEnabled: true,
+    shrinkStartMs: 2 * MIN,
+    shrinkIntervalMs: 3 * MIN,
+    shrinkPct: 50,
+    shrinkMinRadiusM: 60,
+  });
+  g.start();
+  locAll(g);
+  const firstShrink = g.huntStartsAt + 2 * MIN;
+  assert.deepEqual(g.zone(), { step: 0, radiusM: 200, nextRadiusM: 100, nextShrinkAt: firstShrink, polygon: null, nextPolygon: null });
+
+  const shrinks: { at: number; radiusM: number }[] = [];
+  for (let s = 0; s < 15 * 60; s++) {
+    clock.advance(1000);
+    for (const e of g.tick()) if (e.type === 'zone_shrink') shrinks.push({ at: e.at, radiusM: e.radiusM });
+  }
+  // 200 -> 100 -> 60 (floor), then no more events.
+  assert.deepEqual(shrinks, [
+    { at: firstShrink, radiusM: 100 },
+    { at: firstShrink + 3 * MIN, radiusM: 60 },
+  ]);
+  assert.equal(g.zone().nextShrinkAt, null);
+
+  // H1 is 50 m out: still inside. H2 at 80 m is now outside the 60 m zone.
+  g.onLocation('H2', at(80));
+  const ev = g.onLocation('H2', at(80));
+  assert.ok(ev.some((e) => e.type === 'oob_start' && e.playerId === 'H2'));
+  assert.deepEqual(g.onLocation('H1', at(50)), []);
+});
+
+test('zone shrink: pause freezes the schedule and missed steps collapse into one event', () => {
+  const { g, clock } = setup({
+    headStartMs: 0,
+    durationMs: 60 * MIN,
+    pingIntervalMs: 60 * MIN,
+    darkHiderMs: 0,
+    shrinkEnabled: true,
+    shrinkStartMs: MIN,
+    shrinkIntervalMs: MIN,
+    shrinkPct: 10,
+    shrinkMinRadiusM: 10,
+  });
+  g.start();
+  clock.advance(30_000);
+  g.pause();
+  clock.advance(10 * MIN);
+  assert.equal(g.zoneRadiusM(), 200, 'no shrink while paused');
+  g.resume();
+  assert.equal(g.zone().nextShrinkAt, clock.now() + 30_000);
+
+  // Jump 3 minutes without ticking: three steps (at +0.5, +1.5, +2.5) are due, one event is emitted.
+  clock.advance(3 * MIN);
+  const ev = g.tick().filter((e) => e.type === 'zone_shrink');
+  assert.equal(ev.length, 1);
+  assert.equal(g.zoneRadiusM(), Math.round(200 * 0.9 ** 3));
+
+  // Survives a snapshot round trip.
+  const g2 = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())), clock.now);
+  assert.equal(g2.zoneRadiusM(), g.zoneRadiusM());
+  assert.deepEqual(
+    g2.tick().filter((e) => e.type === 'zone_shrink'),
+    [],
+  );
+});
+
+test('zone shrink: settings are clamped', async () => {
+  const { sanitizeSettings } = await import('../src/engine');
+  assert.deepEqual(sanitizeSettings({ shrinkEnabled: true, shrinkPct: 500, shrinkIntervalMs: 1, shrinkMinRadiusM: 0, shrinkStartMs: -5 }), {
+    shrinkEnabled: true,
+    shrinkPct: 90,
+    shrinkIntervalMs: 30_000,
+    shrinkMinRadiusM: 10,
+    shrinkStartMs: 0,
+  });
+});
+
+// ---- power-ups ------------------------------------------------------------------
+
+const POWER_OPTS = { headStartMs: MIN, durationMs: 30 * MIN, pingIntervalMs: 5 * MIN, darkHiderMs: 0, powerupsEnabled: true, powerupCharges: 3 } as const;
+function startHunt(opts: Record<string, unknown> = {}) {
+  const r = setup({ ...POWER_OPTS, ...opts } as any);
+  r.g.start();
+  locAll(r.g);
+  r.clock.advance(MIN); // head start over
+  return r;
+}
+
+test('power-ups: off by default, gated by role, head start, charges and cooldown', () => {
+  const off = setup();
+  off.g.start();
+  off.clock.advance(6 * MIN);
+  assert.throws(() => off.g.usePowerup('S1', 'pulse'), /turned off/);
+  assert.equal(off.g.viewFor('S1').powerups, null);
+
+  const { g, clock } = setup({ ...POWER_OPTS, powerupCharges: 2 } as any);
+  g.start();
+  locAll(g);
+  assert.throws(() => g.usePowerup('S1', 'pulse'), /head start/);
+  clock.advance(MIN);
+  assert.throws(() => g.usePowerup('H1', 'pulse'), /only seekers/);
+  assert.throws(() => g.usePowerup('S1', 'radar'), /only hiders/);
+  assert.throws(() => g.usePowerup('S1', 'nope'), /turned off/);
+  g.usePowerup('S1', 'sense');
+  assert.throws(() => g.usePowerup('S1', 'pulse'), /recharging/);
+  clock.advance(MIN);
+  g.usePowerup('S1', 'sense');
+  clock.advance(MIN);
+  assert.throws(() => g.usePowerup('S1', 'sense'), /no power-up charges/);
+  assert.equal(g.viewFor('S1').powerups!.charges, 0);
+});
+
+test('power-ups: leader can disable individual power-ups', () => {
+  const { g } = startHunt({ powerups: ['pulse'] });
+  assert.throws(() => g.usePowerup('H1', 'radar'), /turned off/);
+  g.usePowerup('S1', 'pulse');
+});
+
+test('power-ups: ghost hides a hider from the next ping seekers see, once per game', () => {
+  const { g, clock } = startHunt();
+  const [e] = g.usePowerup('H1', 'ghost');
+  assert.equal(e.type, 'powerup');
+  g.manualPing();
+  const ids = (who: string) =>
+    g
+      .viewFor(who)
+      .lastPing!.positions.map((p) => p.id)
+      .sort();
+  assert.deepEqual(ids('S1'), ['H2', 'L', 'S1']);
+  assert.deepEqual(ids('H2'), ['H1', 'H2', 'L', 'S1'], 'teammates see the truth');
+  g.manualPing();
+  assert.ok(ids('S1').includes('H1'), 'only the next ping');
+  clock.advance(2 * MIN);
+  assert.throws(() => g.usePowerup('H1', 'ghost'), /once per game/);
+});
+
+test('power-ups: decoy shows seekers a fake spot 50-120 m away', () => {
+  const { g } = startHunt({ radiusM: 1000 });
+  g.usePowerup('H2', 'decoy');
+  g.manualPing();
+  const seen = g.viewFor('S1').lastPing!.positions.find((p) => p.id === 'H2')!;
+  const truth = g.viewFor('H1').lastPing!.positions.find((p) => p.id === 'H2')!;
+  const d = haversineM(seen, truth);
+  assert.ok(d >= 49 && d <= 121, `decoy offset ${d}`);
+  assert.equal((seen as any).decoy, undefined, 'the real spot is not leaked');
+});
+
+test('power-ups: pulse is a seeker-only ping and uses up a pending ghost', () => {
+  const { g } = startHunt();
+  g.usePowerup('H1', 'ghost');
+  const ev = g.usePowerup('S1', 'pulse');
+  const ping = ev.find((e) => e.type === 'ping')!;
+  assert.equal(ping.type === 'ping' && ping.audience, 'seeker');
+  assert.equal(g.viewFor('S1').lastPing!.seekersOnly, true);
+  assert.equal(g.viewFor('H2').lastPing, null, 'hiders never see pulses');
+  assert.ok(!g.viewFor('S1').lastPing!.positions.some((p) => p.id === 'H1'));
+});
+
+test('power-ups: radar shows seekers to the hider for 30 s; freeze shows hiders to seekers for 60 s', () => {
+  const { g, clock } = startHunt();
+  const live = (who: string) =>
+    g
+      .viewFor(who)
+      .live.map((p) => p.id)
+      .sort();
+  assert.deepEqual(live('H1'), ['H1', 'H2']);
+  g.usePowerup('H1', 'radar');
+  assert.deepEqual(live('H1'), ['H1', 'H2', 'L', 'S1']);
+  assert.deepEqual(live('H2'), ['H1', 'H2'], 'only the player who used it');
+  clock.advance(31_000);
+  assert.deepEqual(live('H1'), ['H1', 'H2']);
+
+  assert.deepEqual(live('S1'), ['L', 'S1']);
+  g.usePowerup('L', 'freeze');
+  assert.deepEqual(live('S1'), ['H1', 'H2', 'L', 'S1']);
+  clock.advance(MIN / 2);
+  assert.throws(() => g.usePowerup('S1', 'freeze'), /already active/);
+  clock.advance(MIN / 2);
+  assert.deepEqual(live('S1'), ['L', 'S1']);
+});
+
+test('power-ups: sense tells a seeker whether a hider is within 150 m', () => {
+  const { g, clock } = startHunt({ radiusM: 2000 });
+  const [near] = g.usePowerup('S1', 'sense'); // S1 at 10 m, H1 at 50 m
+  assert.equal(near.type === 'powerup' && near.near, true);
+  g.onLocation('L', at(-600));
+  clock.advance(MIN);
+  const [far] = g.usePowerup('L', 'sense');
+  assert.equal(far.type === 'powerup' && far.near, false);
+});
+
+test('power-ups: zone delay pushes the next shrink back 2 minutes', () => {
+  const { g, clock } = startHunt({ shrinkEnabled: true, shrinkStartMs: 5 * MIN, shrinkIntervalMs: 5 * MIN });
+  const before = g.zone().nextShrinkAt!;
+  const [e] = g.usePowerup('H1', 'zone_delay');
+  assert.equal(g.zone().nextShrinkAt, before + 2 * MIN);
+  assert.equal(e.type === 'powerup' && e.nextShrinkAt, before + 2 * MIN);
+  clock.set(before + MIN);
+  g.tick();
+  assert.equal(g.zoneRadiusM(), 200, 'not shrunk yet');
+  clock.set(before + 2 * MIN);
+  assert.ok(g.tick().some((x) => x.type === 'zone_shrink'));
+
+  const noShrink = startHunt();
+  assert.throws(() => noShrink.g.usePowerup('H1', 'zone_delay'), /no shrink/);
+});
+
+test('power-ups: earned mode gives seekers a charge per tag and hiders one per ping survived', () => {
+  const { g, clock } = startHunt({ powerupMode: 'earned' });
+  assert.equal(g.viewFor('H1').powerups!.charges, 0);
+  g.tick(); // first ping, at the end of the head start
+  assert.equal(g.viewFor('H1').powerups!.charges, 1);
+  clock.advance(5 * MIN);
+  g.tick();
+  assert.equal(g.viewFor('H1').powerups!.charges, 2);
+  assert.equal(g.viewFor('S1').powerups!.charges, 0, 'seekers do not earn from pings');
+  g.tag('S1', 'H1');
+  assert.equal(g.viewFor('S1').powerups!.charges, 1);
+  assert.equal(g.viewFor('H1').powerups!.charges, 2, 'charges are kept after conversion');
+});
+
+test('power-ups: pickups spawn inside the zone and are claimed by walking over them', () => {
+  const { g, clock } = startHunt({ powerupMode: 'pickups', radiusM: 300 });
+  let seed = 7;
+  (g as any).rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // varied spots
+  assert.equal(g.viewFor('H1').powerups!.charges, 0);
+  const ev = g.tick();
+  assert.ok(ev.some((e) => e.type === 'pickups_spawned'));
+  const pickups = g.viewFor('S1').powerups!.pickups;
+  assert.equal(pickups.length, 2);
+  for (const k of pickups) assert.ok(haversineM(CENTER, k) <= 300 * 0.85 + 1);
+
+  const k = pickups[0];
+  const claimed = g.onLocation('H1', { lat: k.lat, lng: k.lng, acc: 5 });
+  assert.ok(claimed.some((e) => e.type === 'pickup_claimed' && e.pickupId === k.id));
+  assert.equal(g.viewFor('H1').powerups!.charges, 1);
+  assert.equal(g.viewFor('H1').powerups!.pickups.length, 1);
+
+  // One more spawns every 2 minutes, up to the cap.
+  clock.advance(2 * MIN);
+  g.tick();
+  assert.equal(g.viewFor('H1').powerups!.pickups.length, 2);
+});
+
+test('power-ups: state survives a snapshot and pause shifts power timers', () => {
+  const { g, clock } = startHunt();
+  g.usePowerup('H1', 'radar');
+  g.usePowerup('S1', 'freeze');
+  g.pause();
+  clock.advance(10 * MIN);
+  g.resume();
+  assert.ok(
+    g.viewFor('S1').live.some((p) => p.id === 'H1'),
+    'freeze still running after pause',
+  );
+  const g2 = GameEngine.fromJSON(JSON.parse(JSON.stringify(g.toJSON())), clock.now);
+  assert.equal(g2.viewFor('H1').powerups!.charges, 2);
+  assert.equal(g2.freezeUntil, g.freezeUntil);
+});
+
+test('power-ups: settings are sanitized', async () => {
+  const { sanitizeSettings } = await import('../src/engine');
+  assert.deepEqual(sanitizeSettings({ powerups: ['ghost', 'bogus', 'pulse'], powerupMode: 'cheat', powerupCharges: 99.4, powerupsEnabled: true }), {
+    powerups: ['ghost', 'pulse'],
+    powerupCharges: 10,
+    powerupsEnabled: true,
+  });
 });

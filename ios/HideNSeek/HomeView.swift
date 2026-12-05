@@ -1,5 +1,5 @@
-import SwiftUI
 import PhotosUI
+import SwiftUI
 
 struct HomeView: View {
     @Environment(ProfileStore.self) private var profile
@@ -32,6 +32,7 @@ struct HomeView: View {
 
                 Section {
                     NavigationLink("Past games") { PastGamesView() }
+                    NavigationLink("Rules") { RulesView() }
                 }
 
                 if let e = client.lastError {
@@ -40,9 +41,12 @@ struct HomeView: View {
             }
             .navigationTitle("Hide n Seek")
             .onChange(of: client.pendingJoinCode) { _, new in
-                if let new { code = new; client.pendingJoinCode = nil }
+                if let new {
+                    code = new
+                    client.pendingJoinCode = nil
+                }
             }
-            .task { // Wake the free server up before it's needed.
+            .task {  // Wake the free server up before it's needed.
                 if let url = healthURL(profile.serverURL) { _ = try? await URLSession.shared.data(from: url) }
             }
         }

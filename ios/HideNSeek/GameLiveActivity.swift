@@ -44,8 +44,12 @@ final class GameLiveActivity {
         let countdown = deadline.map { now.addingTimeInterval(($0 - serverNow) / 1000) }.flatMap { end in
             start < end ? start...end : nil
         }
-        enqueue(.show(gameCode, .init(phase: phase, role: state.role.label, hidersLeft: state.hidersLeft,
-                                      pingsRemaining: pingsRemaining, countdown: countdown)))
+        enqueue(
+            .show(
+                gameCode,
+                .init(
+                    phase: phase, role: state.role.label, hidersLeft: state.hidersLeft,
+                    pingsRemaining: pingsRemaining, countdown: countdown)))
     }
 
     func end() {
@@ -60,7 +64,7 @@ final class GameLiveActivity {
             while let request = pending {
                 pending = nil
                 switch request {
-                case let .show(code, state): await show(gameCode: code, state: state)
+                case .show(let code, let state): await show(gameCode: code, state: state)
                 case .end:
                     for activity in GameActivity.activities {
                         await activity.end(nil, dismissalPolicy: .immediate)
@@ -85,17 +89,21 @@ final class GameLiveActivity {
         if let existing {
             let previous = existing.content.state
             if previous.phase == state.phase, previous.role == state.role, previous.hidersLeft == state.hidersLeft,
-               previous.pingsRemaining == state.pingsRemaining,
-               deadlinesMatch(previous.countdown, state.countdown) { return }
+                previous.pingsRemaining == state.pingsRemaining,
+                deadlinesMatch(previous.countdown, state.countdown)
+            {
+                return
+            }
             await existing.update(content)
             return
         }
 
         // A dismissed activity stays dismissed for this game, including after an app relaunch.
         guard UserDefaults.standard.string(forKey: startedGameKey) != gameCode,
-              UIApplication.shared.applicationState == .active,
-              ActivityAuthorizationInfo().areActivitiesEnabled,
-              state.phase == .paused || (state.countdown?.upperBound ?? .distantPast) > .now else { return }
+            UIApplication.shared.applicationState == .active,
+            ActivityAuthorizationInfo().areActivitiesEnabled,
+            state.phase == .paused || (state.countdown?.upperBound ?? .distantPast) > .now
+        else { return }
         do {
             _ = try GameActivity.request(attributes: .init(gameCode: gameCode), content: content, pushType: nil)
             UserDefaults.standard.set(gameCode, forKey: startedGameKey)

@@ -9,9 +9,13 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/engine.test.ts test/stats.test.ts test/integration.test.ts",
-    "test:unit": "tsx --test test/engine.test.ts test/stats.test.ts",
-    "bot": "tsx scripts/bot.ts"
+    "test": "tsx --test --test-force-exit test/engine.test.ts test/geo.test.ts test/stats.test.ts test/integration.test.ts",
+    "test:unit": "tsx --test test/engine.test.ts test/geo.test.ts test/stats.test.ts",
+    "bot": "tsx scripts/bot.ts",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
   },
   "engines": {
     "node": ">=20"
@@ -20,9 +24,15 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "@types/ws": "^8.5.12",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.74.0"
   }
 }

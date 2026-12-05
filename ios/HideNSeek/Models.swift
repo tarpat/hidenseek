@@ -1,5 +1,5 @@
-import Foundation
 import CoreLocation
+import Foundation
 
 enum Role: String, Codable {
     case unassigned, hider, seeker, referee
@@ -22,6 +22,8 @@ struct GameSettings: Codable, Equatable {
     var hiderSelfTag: Bool
     var center: LatLng?
     var radiusM: Double
+    var shape: String?
+    var polygon: [LatLng]?
     var allowLateJoin: Bool
     var lateJoinRole: String
     var chatEnabled: Bool
@@ -30,10 +32,68 @@ struct GameSettings: Codable, Equatable {
     var seekersSeeEachOther: Bool
     var hidersSeeSeekers: Bool?
     var awards: Bool
+    // Shrinking zone. Optional so older servers and snapshots still decode.
+    var shrinkEnabled: Bool?
+    var shrinkStartMs: Double?
+    var shrinkIntervalMs: Double?
+    var shrinkPct: Double?
+    var shrinkMinRadiusM: Double?
+    // Power-ups. Optional for the same reason.
+    var powerupsEnabled: Bool?
+    var powerups: [String]?
+    var powerupMode: String?
+    var powerupCharges: Double?
+
+    var areaShape: AreaShape { AreaShape(rawValue: shape ?? "") ?? .circle }
+    var hasArea: Bool { areaShape == .circle ? center != nil : (polygon?.count ?? 0) >= 3 }
+    var areaSummary: String {
+        guard hasArea else { return "Not set" }
+        switch areaShape {
+        case .circle: return "Circle · \(Int(radiusM)) m radius"
+        case .rectangle: return "Rectangle"
+        case .polygon: return "Custom shape · \(polygon?.count ?? 0) points"
+        }
+    }
 
     var showSeekersToHiders: Bool {
         get { hidersSeeSeekers ?? false }
         set { hidersSeeSeekers = newValue }
+    }
+    var zoneShrinks: Bool {
+        get { shrinkEnabled ?? false }
+        set { shrinkEnabled = newValue }
+    }
+    var zoneShrinkStart: Double {
+        get { shrinkStartMs ?? 10 * 60_000 }
+        set { shrinkStartMs = newValue }
+    }
+    var zoneShrinkInterval: Double {
+        get { shrinkIntervalMs ?? 5 * 60_000 }
+        set { shrinkIntervalMs = newValue }
+    }
+    var zoneShrinkPct: Double {
+        get { shrinkPct ?? 25 }
+        set { shrinkPct = newValue }
+    }
+    var zoneMinRadius: Double {
+        get { shrinkMinRadiusM ?? 50 }
+        set { shrinkMinRadiusM = newValue }
+    }
+    var powerupsOn: Bool {
+        get { powerupsEnabled ?? false }
+        set { powerupsEnabled = newValue }
+    }
+    var enabledPowers: Set<Power> {
+        get { Set((powerups ?? Power.allCases.map(\.rawValue)).compactMap(Power.init(rawValue:))) }
+        set { powerups = Power.allCases.filter(newValue.contains).map(\.rawValue) }
+    }
+    var powerMode: PowerupMode {
+        get { PowerupMode(rawValue: powerupMode ?? "") ?? .charges }
+        set { powerupMode = newValue.rawValue }
+    }
+    var startingCharges: Int {
+        get { Int(powerupCharges ?? 2) }
+        set { powerupCharges = Double(newValue) }
     }
 
     func describeChanges(_ keys: [String]) -> [String] {
@@ -58,10 +118,23 @@ struct GameSettings: Codable, Equatable {
             case "seekersSeeEachOther": return toggle("Seekers see each other live", seekersSeeEachOther)
             case "hidersSeeSeekers": return toggle("Hiders see seekers live", showSeekersToHiders)
             case "awards": return toggle("End-of-game awards", awards)
+            case "shrinkEnabled": return toggle("Shrinking zone", zoneShrinks)
+            case "shrinkStartMs": return "First zone shrink: \(Fmt.duration(zoneShrinkStart)) into the hunt"
+            case "shrinkIntervalMs": return "Zone shrinks every \(Fmt.duration(zoneShrinkInterval))"
+            case "shrinkPct": return "Each shrink: -\(Int(zoneShrinkPct))% radius"
+            case "shrinkMinRadiusM": return "Smallest zone: \(Int(zoneMinRadius)) m"
+            case "powerupsEnabled": return toggle("Power-ups", powerupsOn)
+            case "powerupMode": return "Power-ups: \(powerMode.title.lowercased())"
+            case "powerupCharges": return "Starting power-up charges: \(startingCharges)"
+            case "powerups":
+                let names = Power.allCases.filter(enabledPowers.contains).map(\.title)
+                return names.isEmpty ? "No power-ups allowed" : "Power-ups allowed: \(names.joined(separator: ", "))"
             default: return nil
             }
         }
-        if keys.contains("center") {
+        if areaShape != .circle, keys.contains(where: { ["shape", "polygon", "center"].contains($0) }) {
+            details.insert("Play area changed to a \(areaShape == .rectangle ? "rectangle" : "custom shape").", at: 0)
+        } else if keys.contains("center") || keys.contains("shape") {
             details.insert("Play area changed. Radius is \(radiusM.formatted()) m.", at: 0)
         } else if keys.contains("radiusM") {
             details.insert("Play area radius changed to \(radiusM.formatted()) m", at: 0)
@@ -75,6 +148,103 @@ struct Timing: Codable, Equatable {
     var huntStartsAt: Double
     var endsAt: Double
     var nextPingAt: Double
+}
+
+enum AreaShape: String, CaseIterable, Identifiable {
+    case circle, rectangle, polygon
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .circle: "Circle"
+        case .rectangle: "Rectangle"
+        case .polygon: "Draw"
+        }
+    }
+}
+
+enum Power: String, CaseIterable, Identifiable, Codable {
+    case decoy, ghost, radar, zone_delay, pulse, sense, freeze
+    var id: String { rawValue }
+    var role: Role { [.pulse, .sense, .freeze].contains(self) ? .seeker : .hider }
+    var title: String {
+        switch self {
+        case .decoy: "Decoy"
+        case .ghost: "Ghost"
+        case .radar: "Radar"
+        case .zone_delay: "Zone delay"
+        case .pulse: "Pulse"
+        case .sense: "Proximity sense"
+        case .freeze: "Freeze"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .decoy: "person.2.wave.2.fill"
+        case .ghost: "eye.slash.fill"
+        case .radar: "scope"
+        case .zone_delay: "hourglass"
+        case .pulse: "dot.radiowaves.left.and.right"
+        case .sense: "sensor.tag.radiowaves.forward.fill"
+        case .freeze: "snowflake"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .decoy: "At the next ping, seekers see you 50–120 m from where you really are."
+        case .ghost: "You're left out of the next ping seekers see. Once per game."
+        case .radar: "See every seeker's live location for 30 seconds."
+        case .zone_delay: "Push the next zone shrink back 2 minutes."
+        case .pulse: "A ping right now that only seekers see. Hiders are told you used it, but not where they showed up."
+        case .sense: "Find out whether any hider is within 150 m of you. Only seekers see the answer."
+        case .freeze: "Every hider's live location shows to seekers for 60 seconds. Hiders are warned."
+        }
+    }
+}
+
+enum PowerupMode: String, CaseIterable, Identifiable {
+    case charges, earned, pickups
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .charges: "Starting charges"
+        case .earned: "Earned"
+        case .pickups: "Map pickups"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .charges: "Everyone starts with the same number of charges."
+        case .earned: "Seekers earn a charge for each tag. Hiders earn one for every ping they survive."
+        case .pickups: "Power-up spots appear inside the play area. Walk within 20 m of one to grab a charge. Needs a play area."
+        }
+    }
+}
+
+struct PickupPos: Codable, Identifiable, Equatable {
+    var id: String
+    var lat: Double
+    var lng: Double
+    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lng) }
+}
+
+struct PowerState: Codable, Equatable {
+    var charges: Int
+    var cooldownUntil: Double
+    var ghostUsed: Bool
+    var ghostPending: Bool
+    var decoyPending: Bool
+    var radarUntil: Double
+    var freezeUntil: Double
+    var pickups: [PickupPos]
+}
+
+struct Zone: Codable, Equatable {
+    var step: Int
+    var radiusM: Double
+    var nextRadiusM: Double?
+    var nextShrinkAt: Double?
+    var polygon: [LatLng]?
+    var nextPolygon: [LatLng]?
 }
 
 struct RosterEntry: Codable, Identifiable, Equatable {
@@ -106,22 +276,25 @@ struct PingPos: Codable, Equatable {
 struct PingMsg: Codable, Equatable {
     var seq: Int
     var at: Double
+    var seekersOnly: Bool?
     var positions: [PingPos]
 }
 
 struct GameState: Codable {
     var serverTime: Double
     var epoch: Int
-    var status: String // lobby | active | ended
+    var status: String  // lobby | active | ended
     var role: Role
     var paused: Bool
     var timing: Timing
     var settings: GameSettings
+    var zone: Zone?
     var roster: [RosterEntry]
     var hidersLeft: Int
     var live: [LivePos]
     var lastPing: PingMsg?
     var winner: String?
+    var powerups: PowerState?
 }
 
 struct GameEventMsg: Codable, Identifiable {
@@ -138,6 +311,18 @@ struct GameEventMsg: Codable, Identifiable {
     var changeId: String?
     var changedKeys: [String]?
     var settings: GameSettings?
+    var step: Int?
+    var radiusM: Double?
+    var nextRadiusM: Double?
+    var nextShrinkAt: Double?
+    var number: Int?
+    var pct: Int?
+    var seekersOnly: Bool?
+    var power: String?
+    var until: Double?
+    var near: Bool?
+    var pickupId: String?
+    var count: Int?
     var id: String { changeId ?? "\(type)-\(at)-\(playerId ?? "")" }
 }
 
@@ -156,18 +341,18 @@ struct ChatEnvelope: Codable {
 /// A chat message as stored on this phone. Chat and media live only on the devices.
 struct LocalMessage: Codable, Identifiable, Equatable {
     var id: String
-    var channel: String // all | seekers | hiders
+    var channel: String  // all | seekers | hiders
     var senderId: String
     var senderName: String
-    var kind: String // text | photo | video | gif | system
+    var kind: String  // text | photo | video | gif | system
     var body: String?
     var mime: String?
-    var mediaFile: String? // file name inside the game's media folder
+    var mediaFile: String?  // file name inside the game's media folder
     var mediaId: String?
     var size: Double?
     var at: Double
     var mine: Bool
-    var status: String // sending | sent | failed | pending | downloading | downloaded | expired
+    var status: String  // sending | sent | failed | pending | downloading | downloaded | expired
     var saved: Bool?
 }
 
@@ -195,8 +380,8 @@ struct PlayerResult: Codable, Identifiable {
     var survivedMs: Double
     var tagsMade: Int
     var stats: PlayerStats
-    var route: [[Double]] // [lat, lng, speed, t]
-    var speedSeries: [[Double]] // [t, speed]
+    var route: [[Double]]  // [lat, lng, speed, t]
+    var speedSeries: [[Double]]  // [t, speed]
 }
 
 struct Award: Codable, Identifiable {
@@ -209,6 +394,10 @@ struct Award: Codable, Identifiable {
 struct Geofence: Codable {
     var center: LatLng
     var radiusM: Double
+    var finalRadiusM: Double?
+    var shape: String?
+    var polygon: [LatLng]?
+    var finalPolygon: [LatLng]?
 }
 
 struct Results: Codable {
@@ -238,6 +427,11 @@ enum Fmt {
         if metric { return m >= 1000 ? String(format: "%.2f km", m / 1000) : String(format: "%.0f m", m) }
         let ft = m * 3.28084
         return ft >= 1000 ? String(format: "%.2f mi", m / 1609.344) : String(format: "%.0f ft", ft)
+    }
+    /// Long-distance format for results: miles or km only.
+    static func longDist(_ m: Double, metric: Bool) -> String {
+        let v = metric ? m / 1000 : m / 1609.344
+        return String(format: v < 1 ? "%.2f %@" : "%.1f %@", v, metric ? "km" : "mi")
     }
     static func clock(_ ms: Double) -> String {
         let s = max(0, Int((ms / 1000).rounded(.up)))
