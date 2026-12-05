@@ -32,6 +32,7 @@ struct HomeView: View {
 
                 Section {
                     NavigationLink("Past games") { PastGamesView() }
+                    NavigationLink("Rules") { RulesView() }
                 }
 
                 if let e = client.lastError {
