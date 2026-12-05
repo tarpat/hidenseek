@@ -358,31 +358,38 @@ test('lobby: random roles, late join, kick, leave, leader hand-over, bad input',
 test('restart recovery: phones hand back their encrypted snapshot and the game resumes; leader wins; tampering fails', async () => {
   const appA = createApp(fast);
   const portA = await appA.listen(0);
-  const L = await Client.connect(portA);
-  L.send({ type: 'create', name: 'Lead', color: '#ff0000' });
-  await until(() => L.code);
-  const P = await Client.connect(portA);
-  P.send({ type: 'join', code: L.code, name: 'Pat', color: '#00ff00' });
-  await until(() => P.id);
-  L.send({ type: 'set_role', playerId: L.id, role: 'seeker' });
-  L.send({ type: 'set_role', playerId: P.id, role: 'hider' });
-  L.send({ type: 'update_settings', patch: { headStartMs: 60_000, durationMs: 600_000 } });
-  await until(() => P.state?.role === 'hider' && P.state.settings.headStartMs === 60_000);
-  L.send({ type: 'start' });
-  await until(() => P.state.status === 'active');
-  // Snapshots are throttled to one per ~3 s. Wait for the leader to hold one taken AFTER the start.
-  const status = (snap: any) => decryptSnapshot('test-secret', L.code, snap.blob)?.engine.status;
-  await until(() => L.snapshot && status(L.snapshot) === 'active', 10_000, 'a post-start snapshot');
-  const latest = L.snapshot;
-  // Pat's copy is the stale lobby-time snapshot: older version AND older state.
-  const stale = P.snaps[0];
-  assert.equal(status(stale), 'lobby');
-  assert.ok(stale.version < latest.version);
-  const { code } = L;
-  const tokens = { L: L.token, P: P.token };
-  L.ws.close();
-  P.ws.close();
-  await appA.close(); // "Render restarted": all memory is gone
+  let latest: any, stale: any, code!: string, tokens!: { L: string; P: string };
+  let L!: Client, P!: Client;
+  try {
+    L = await Client.connect(portA);
+    L.send({ type: 'create', name: 'Lead', color: '#ff0000' });
+    await until(() => L.code);
+    P = await Client.connect(portA);
+    P.send({ type: 'join', code: L.code, name: 'Pat', color: '#00ff00' });
+    await until(() => P.id);
+    L.send({ type: 'set_role', playerId: L.id, role: 'seeker' });
+    L.send({ type: 'set_role', playerId: P.id, role: 'hider' });
+    L.send({ type: 'update_settings', patch: { headStartMs: 60_000, durationMs: 600_000 } });
+    await until(() => P.state?.role === 'hider' && P.state.settings.headStartMs === 60_000);
+    const status = (snap: any) => decryptSnapshot('test-secret', L.code, snap.blob)?.engine.status;
+    // Make sure Pat holds a lobby-time snapshot before the game starts (snapshots are throttled to ~3 s).
+    await until(() => P.snaps.some((sn) => status(sn) === 'lobby'), 10_000, 'a lobby snapshot');
+    L.send({ type: 'start' });
+    await until(() => P.state.status === 'active');
+    // Wait for the leader to hold one taken AFTER the start.
+    await until(() => L.snapshot && status(L.snapshot) === 'active', 10_000, 'a post-start snapshot');
+    latest = L.snapshot;
+    // Pat's copy is the stale lobby-time snapshot: older version AND older state.
+    stale = P.snaps.find((sn) => status(sn) === 'lobby');
+    assert.equal(status(stale), 'lobby');
+    assert.ok(stale.version < latest.version);
+    code = L.code;
+    tokens = { L: L.token, P: P.token };
+    L.ws.close();
+    P.ws.close();
+  } finally {
+    await appA.close(); // "Render restarted": all memory is gone
+  }
 
   const appB = createApp(fast);
   const portB = await appB.listen(0);
